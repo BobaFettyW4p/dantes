@@ -1,0 +1,141 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DANTES_IMAGE: dantes-dev
+  VCPKG_CACHE_DIR: ${{ github.workspace }}/.cache/vcpkg
+
+# Every job: build the shared toolchain image (layer-cached), restore the vcpkg binary cache,
+# then run commands inside the image via scripts/in_container.sh.
+# Job names below are the required status checks for branch protection.
+jobs:
+  build-test:
+    name: build-test (clang-18)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build toolchain image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/dev.Dockerfile
+          load: true
+          tags: ${{ env.DANTES_IMAGE }}
+          cache-from: type=gha,scope=toolchain
+          cache-to: type=gha,scope=toolchain,mode=max
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.VCPKG_CACHE_DIR }}
+          key: vcpkg-dev-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'ports/**', 'docker/dev.Dockerfile') }}
+          restore-keys: vcpkg-dev-
+      - name: Configure
+        run: scripts/in_container.sh cmake --preset dev -DDANTES_WERROR=ON
+      - name: Build
+        run: scripts/in_container.sh cmake --build --preset dev
+      - name: Test
+        run: scripts/in_container.sh ctest --preset dev
+
+  sanitize-asan-ubsan:
+    name: sanitize (asan+ubsan)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build toolchain image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/dev.Dockerfile
+          load: true
+          tags: ${{ env.DANTES_IMAGE }}
+          cache-from: type=gha,scope=toolchain
+          cache-to: type=gha,scope=toolchain,mode=max
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.VCPKG_CACHE_DIR }}
+          key: vcpkg-asan-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'ports/**', 'docker/dev.Dockerfile') }}
+          restore-keys: vcpkg-asan-
+      - name: Configure
+        run: scripts/in_container.sh cmake --preset asan -DDANTES_WERROR=ON
+      - name: Build
+        run: scripts/in_container.sh cmake --build --preset asan
+      - name: Test
+        run: scripts/in_container.sh ctest --preset asan
+
+  sanitize-tsan:
+    name: sanitize (tsan)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build toolchain image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/dev.Dockerfile
+          load: true
+          tags: ${{ env.DANTES_IMAGE }}
+          cache-from: type=gha,scope=toolchain
+          cache-to: type=gha,scope=toolchain,mode=max
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.VCPKG_CACHE_DIR }}
+          key: vcpkg-tsan-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'ports/**', 'docker/dev.Dockerfile') }}
+          restore-keys: vcpkg-tsan-
+      - name: Configure
+        run: scripts/in_container.sh cmake --preset tsan -DDANTES_WERROR=ON
+      - name: Build
+        run: scripts/in_container.sh cmake --build --preset tsan
+      - name: Test
+        run: scripts/in_container.sh ctest --preset tsan
+
+  clang-tidy:
+    name: clang-tidy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build toolchain image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/dev.Dockerfile
+          load: true
+          tags: ${{ env.DANTES_IMAGE }}
+          cache-from: type=gha,scope=toolchain
+          cache-to: type=gha,scope=toolchain,mode=max
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.VCPKG_CACHE_DIR }}
+          key: vcpkg-tidy-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'ports/**', 'docker/dev.Dockerfile') }}
+          restore-keys: vcpkg-tidy-
+      - name: Configure (for compile_commands.json and dependency headers)
+        run: scripts/in_container.sh cmake --preset dev
+      - name: Run clang-tidy
+        run: >
+          scripts/in_container.sh bash -c
+          "find src apps tests -name '*.cpp'
+          | xargs clang-tidy-18 -p build/dev --quiet"
+
+  format:
+    name: format
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang-format
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-format-18
+      - name: Check formatting
+        run: >
+          git ls-files '*.cpp' '*.hpp'
+          | xargs clang-format-18 --dry-run --Werror
