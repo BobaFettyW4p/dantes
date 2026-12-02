@@ -1,0 +1,28 @@
+{
+  "name": "cratchet",
+  "version": "0.1.0",
+  "description": "C++20 Coinbase market data core: parser, ticks, order book (cratchet::core) and feed handler (cratchet::net)",
+  "homepage": "https://github.com/BobaFettyW4p/cratchet",
+  "license": "MIT",
+  "dependencies": [
+    {
+      "name": "boost-asio",
+      "default-features": false,
+      "features": [
+        "ssl"
+      ]
+    },
+    "boost-beast",
+    "cnats",
+    "openssl",
+    "simdjson",
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    },
+    {
+      "name": "vcpkg-cmake-config",
+      "host": true
+    }
+  ]
+}
