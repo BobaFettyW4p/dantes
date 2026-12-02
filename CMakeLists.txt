@@ -11,6 +11,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(DANTES_BUILD_TESTS "Build unit tests" ON)
+option(DANTES_BUILD_BENCH "Build microbenchmarks" ON)
 option(DANTES_WERROR "Treat compiler warnings as errors" OFF)
 set(DANTES_SANITIZERS "" CACHE STRING
     "Comma-separated sanitizers to enable, e.g. address,undefined or thread")
@@ -37,6 +38,10 @@ find_package(cratchet CONFIG REQUIRED)
 
 add_subdirectory(src)
 add_subdirectory(apps)
+
+if(DANTES_BUILD_BENCH)
+  add_subdirectory(bench)
+endif()
 
 if(DANTES_BUILD_TESTS)
   enable_testing()
