@@ -1,5 +1,6 @@
 add_library(dantes_core STATIC
   binary_bar_store.cpp
+  coinbase_rest.cpp
   fixed.cpp)
 add_library(dantes::core ALIAS dantes_core)
 
