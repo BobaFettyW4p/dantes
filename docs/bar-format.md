@@ -58,3 +58,14 @@ records**; the store never synthesizes bars.
   fsynced and renamed over the target. A corrupt existing file makes the write fail rather than
   being overwritten. A call spanning several months is atomic per file, not across files.
 - Platform: little-endian only (enforced by `static_assert`).
+
+## Precision of REST-backfilled bars
+
+`dantes-backfill` reads Coinbase REST candles, where prices and volume are JSON *numbers*. They
+are parsed as IEEE doubles and converted with `fixed_from_double` (exact round-half-to-even at
+the 8th decimal on the double's true binary value). A double carries about 15-17 significant
+digits, so a value that Coinbase printed with more digits than that (for example a volume with
+8 decimals above roughly 10^7 units) can differ from the exchange's decimal by a few units of
+1e-8. Typical prices (`93455.5`) and volumes (`12.34567891`) convert exactly to their decimal
+text. Bars built from captures (D4) parse decimal strings with `parse_fixed` and do not have this
+caveat, which is why the D4 cross-check allows 0.1% on volume.
