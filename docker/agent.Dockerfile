@@ -1,7 +1,7 @@
 # Sandbox image for unattended coding agents (isengard `agent new --sandbox`): the base agent
 # image plus the dantes toolchain, so an agent can configure, build and test without docker.
-# Mirrors docker/dev.Dockerfile; keep VCPKG_COMMIT in sync with it and with the
-# "builtin-baseline" in vcpkg.json.
+# Mirrors docker/dev.Dockerfile (also Debian trixie): the toolchain installs in the two files must
+# be kept in sync, as must VCPKG_COMMIT, which also matches the "builtin-baseline" in vcpkg.json.
 #
 # Build from the repo root, after `agent image build` has produced the base image:
 #   podman build -t dantes-agent -f docker/agent.Dockerfile .
@@ -16,9 +16,9 @@ ARG VCPKG_COMMIT=8f363bdc11359ede4bc51e5eb32a2617538049c8
 ENV DEBIAN_FRONTEND=noninteractive
 
 # The base image is Debian trixie (13), whose libstdc++ 14 provides <format> (cratchet's log.hpp,
-# which dantes links, needs it; bookworm's libstdc++ 12 does not). Trixie has no Clang 18
-# (dev.Dockerfile targets Ubuntu 24.04), so it comes from LLVM's apt repo. CI builds with the same
-# Clang 18.
+# which dantes links, needs it; bookworm's libstdc++ 12 does not). Trixie has no Clang 18, so it
+# comes from LLVM's apt repo. dev.Dockerfile (used by CI) is also Debian trixie and installs the
+# same toolchain; keep the two installs in sync.
 RUN mkdir -p /etc/apt/keyrings \
     && curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o /etc/apt/keyrings/apt.llvm.org.asc \
     && echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] http://apt.llvm.org/trixie/ llvm-toolchain-trixie-18 main" \
