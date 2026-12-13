@@ -3,10 +3,25 @@ find_package(GTest CONFIG REQUIRED)
 # Add a test: create tests/<name>_test.cpp and list it here.
 add_executable(dantes_tests
   bar_store_test.cpp
-  coinbase_rest_test.cpp
+  bt_test.cpp
+  broker_test.cpp
+  data_source_test.cpp
+  engine_test.cpp
   fixed_test.cpp
-  hello_test.cpp)
+  hello_test.cpp
+  lookahead_test.cpp
+  manifest_test.cpp
+  metrics_test.cpp
+  portfolio_test.cpp
+  result_writer_test.cpp
+  sma_cross_test.cpp)
 
+target_compile_definitions(dantes_tests PRIVATE
+  DANTES_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+  DANTES_DOCS_DIR="${PROJECT_SOURCE_DIR}/docs"
+  DANTES_BT_EXE="$<TARGET_FILE:dantes-bt>")
+# bt_test runs the real binary.
+add_dependencies(dantes_tests dantes-bt)
 target_link_libraries(dantes_tests PRIVATE
   dantes_options
   dantes::core
