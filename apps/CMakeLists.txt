@@ -8,6 +8,7 @@ function(dantes_add_app name)
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/dantes-${name})
 endfunction()
 
+dantes_add_app(bt)
 dantes_add_app(backfill)
 find_package(CURL REQUIRED)
 target_link_libraries(dantes-backfill PRIVATE CURL::libcurl)

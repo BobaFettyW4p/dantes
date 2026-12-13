@@ -1,6 +1,7 @@
 add_library(dantes_core STATIC
   binary_bar_store.cpp
   broker.cpp
+  coinbase_rest.cpp
   data_source.cpp
   engine.cpp
   fixed.cpp
