@@ -21,7 +21,12 @@ RUN git clone https://github.com/microsoft/vcpkg.git ${VCPKG_ROOT} \
     && ${VCPKG_ROOT}/bootstrap-vcpkg.sh -disableMetrics
 WORKDIR /src
 COPY . .
-RUN cmake --preset release -DDANTES_BUILD_TESTS=OFF \
+RUN (cmake --preset release -DDANTES_BUILD_TESTS=OFF \
+      || { echo '##### vcpkg failure logs (temporary debugging) #####'; \
+           for f in /opt/vcpkg/buildtrees/*/config-*-out.log /opt/vcpkg/buildtrees/*/config-*-rel-CMakeCache.txt.log /opt/vcpkg/buildtrees/*/config-*-rel-CMakeConfigureLog.yaml.log; do \
+             [ -f "$f" ] && { echo "===== $f"; tail -n 60 "$f"; }; done; \
+           echo '##### toolchain #####'; cmake --version | head -1; clang++-18 --version | head -1; g++ --version | head -1; \
+           exit 1; }) \
     && cmake --build --preset release \
     && mkdir -p /out/bin \
     && find build/release/apps -maxdepth 2 -type f -executable -name 'dantes-*' -exec cp {} /out/bin/ \;
