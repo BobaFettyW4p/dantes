@@ -6,6 +6,7 @@ add_executable(dantes_tests
   bar_store_test.cpp
   bt_test.cpp
   broker_test.cpp
+  coinbase_rest_test.cpp
   data_source_test.cpp
   engine_test.cpp
   fixed_test.cpp
