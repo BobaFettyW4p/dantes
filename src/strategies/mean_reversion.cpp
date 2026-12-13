@@ -76,7 +76,8 @@ Result<std::unique_ptr<Strategy>> make_mean_reversion(const Params& params) {
   const auto window = get("window", std::nullopt);
   const auto entry_z = get("entry_z", std::nullopt);
   const auto exit_z = get("exit_z", std::nullopt);
-  const auto allow_short = get("allow_short", 0.0);
+  // Has a default, so it is never empty; value_or says so in a way clang-tidy can follow.
+  const double allow_short = get("allow_short", 0.0).value_or(0.0);
   if (!window) return result_t::fail(bad("missing parameter 'window'"));
   if (!entry_z) return result_t::fail(bad("missing parameter 'entry_z'"));
   if (!exit_z) return result_t::fail(bad("missing parameter 'exit_z'"));
@@ -89,11 +90,11 @@ Result<std::unique_ptr<Strategy>> make_mean_reversion(const Params& params) {
   if (!std::isfinite(*exit_z) || *exit_z < 0.0 || *exit_z >= *entry_z) {
     return result_t::fail(bad("'exit_z' must be finite, >= 0 and < entry_z"));
   }
-  if (*allow_short != 0.0 && *allow_short != 1.0) {
+  if (allow_short != 0.0 && allow_short != 1.0) {
     return result_t::fail(bad("'allow_short' must be 0 or 1"));
   }
   return result_t::ok(std::make_unique<mean_reversion>(static_cast<std::size_t>(*window), *entry_z,
-                                                       *exit_z, *allow_short == 1.0));
+                                                       *exit_z, allow_short == 1.0));
 }
 
 }  // namespace dantes
