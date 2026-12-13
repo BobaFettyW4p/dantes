@@ -4,6 +4,7 @@ find_package(GTest CONFIG REQUIRED)
 add_executable(dantes_tests
   aggregate_test.cpp
   bar_store_test.cpp
+  breakout_test.cpp
   bt_test.cpp
   broker_test.cpp
   coinbase_rest_test.cpp
@@ -13,6 +14,7 @@ add_executable(dantes_tests
   hello_test.cpp
   lookahead_test.cpp
   manifest_test.cpp
+  mean_reversion_test.cpp
   metrics_test.cpp
   portfolio_test.cpp
   result_writer_test.cpp

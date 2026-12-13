@@ -14,8 +14,10 @@ struct entry {
   Result<std::unique_ptr<Strategy>> (*factory)(const Params&);
 };
 
-constexpr std::array<entry, 1> registry{{
+constexpr std::array<entry, 3> registry{{
     {"sma_cross", &make_sma_cross},
+    {"breakout", &make_breakout},
+    {"mean_reversion", &make_mean_reversion},
 }};
 
 }  // namespace

@@ -281,6 +281,23 @@ TEST(bt_e2e, documented_error_schema) {
   expect_matches_schema(doc, documented_fields("### Result: error"), "error result");
 }
 
+TEST(bt_e2e, runs_breakout_and_mean_reversion_from_manifest_lines) {
+  const bt_env env;
+  write_bars(env.data);
+  env.write_manifest(
+      {manifest_line("b", "breakout", R"({"lookback":30,"exit_lookback":10})", env.data),
+       manifest_line("m", "mean_reversion",
+                     R"({"window":30,"entry_z":1.5,"exit_z":0.25,"allow_short":0})", env.data),
+       manifest_line("bad", "breakout", R"({"lookback":30})", env.data)});
+  for (std::size_t i = 0; i < 2; ++i) {
+    ASSERT_EQ(env.run(i).exit_code, 0) << i;
+    const json doc = read_result(env.results, i);
+    EXPECT_EQ(doc.find("status")->as_string(), "ok");
+    EXPECT_GT(doc.find("metrics")->find("trades")->as_int(), 0) << i;
+  }
+  EXPECT_EQ(env.run(2).exit_code, 1);
+}
+
 TEST(bt_determinism, same_index_twice_is_byte_identical) {
   const bt_env env;
   write_bars(env.data);
