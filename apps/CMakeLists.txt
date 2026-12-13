@@ -6,4 +6,5 @@ function(dantes_add_app name)
   target_link_libraries(dantes-${name} PRIVATE dantes::core dantes_options)
 endfunction()
 
-# No apps yet: dantes-bt, dantes-backfill, dantes-bars and dantes-aggregate arrive in D3-D8.
+dantes_add_app(bt)
+# dantes-backfill, dantes-bars and dantes-aggregate arrive in D3, D4 and D8.
