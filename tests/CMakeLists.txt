@@ -3,6 +3,7 @@ find_package(GTest CONFIG REQUIRED)
 # Add a test: create tests/<name>_test.cpp and list it here.
 add_executable(dantes_tests
   bar_store_test.cpp
+  breakout_test.cpp
   bt_test.cpp
   broker_test.cpp
   data_source_test.cpp
@@ -11,6 +12,7 @@ add_executable(dantes_tests
   hello_test.cpp
   lookahead_test.cpp
   manifest_test.cpp
+  mean_reversion_test.cpp
   metrics_test.cpp
   portfolio_test.cpp
   result_writer_test.cpp
