@@ -27,3 +27,33 @@ Cratchet is built from the overlay port in `ports/cratchet/`. To bump it, edit `
 - Test: create `tests/<name>_test.cpp` (GoogleTest) and list it in `tests/CMakeLists.txt`.
 
 See `CLAUDE.md` for conventions and the checks to run before finishing.
+
+## Local Slurm cluster
+
+`docker-compose.slurm.yml` runs a small Slurm cluster in containers: munge, MariaDB, `slurmdbd`,
+`slurmctld` and three compute nodes `c1`-`c3` (partition `batch`, 2 cores each, accounting on,
+`JobRequeue=1`). Images are built for the host architecture (arm64 on Apple Silicon, amd64 in CI);
+the Docker VM needs at least 2 CPUs. Needs Docker Compose 2.17+.
+
+```bash
+docker compose -f docker-compose.slurm.yml up -d --build   # first build compiles dantes, a few minutes
+docker compose -f docker-compose.slurm.yml exec slurmctld sinfo   # 3 idle nodes after ~60 s
+scripts/slurm-smoke.sh            # 10-task array job, all COMPLETED in sacct, spread over nodes
+scripts/slurm-requeue-test.sh     # stops c2 mid-job; its tasks requeue and finish elsewhere
+docker compose -f docker-compose.slurm.yml down -v         # wipe everything (key, DB, results)
+```
+
+- **Run a command on the controller:** `docker compose -f docker-compose.slurm.yml exec -T slurmctld <cmd>`
+  (the working directory there is `/results`).
+- **Mounts:** `/data` read-only on `slurmctld` and `c1`-`c3` (bars); `/results` read-write and shared
+  by the same containers; `/opt/dantes/bin` (read-only by convention, baked into the `slurmd` image)
+  holds the `dantes-*` binaries built with the `release` preset and is on `PATH` on the nodes.
+  Set `DANTES_DATA_DIR` / `DANTES_RESULTS_DIR` to a host path to bind-mount instead of using the
+  named volumes `dantes-data` / `dantes-results`.
+- **Secrets:** the munge key is generated into the `munge-key` volume on first start and is never
+  committed. The MariaDB password defaults to `slurm` for local use only (the database is not
+  published); override it with `SLURM_DB_PASSWORD`.
+- **Failure detection:** `SlurmdTimeout=20`, so a stopped node goes DOWN after about 20 s and its
+  `--requeue` jobs are requeued. Restart it with `docker compose -f docker-compose.slurm.yml start c2`
+  (`ReturnToService=2` brings it back).
+- Config lives in `docker/slurm/` (`slurm.conf`, `slurmdbd.conf`, one Dockerfile per role).
