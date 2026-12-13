@@ -7,4 +7,5 @@ function(dantes_add_app name)
 endfunction()
 
 dantes_add_app(bt)
-# dantes-backfill, dantes-bars and dantes-aggregate arrive in D3, D4 and D8.
+dantes_add_app(aggregate)
+# dantes-backfill and dantes-bars arrive in D3 and D4.

@@ -120,3 +120,40 @@ manifest line could be parsed and validated; for a bad index or a bad line they 
 row per bar: the bar's open time in nanoseconds since the Unix epoch, then cash, position
 quantity and equity after the bar closes, as exact decimals. It is written before the result
 file, and only for successful runs.
+
+## Aggregate: `summary.csv`
+
+```
+dantes-aggregate --results <dir> --expect <N> [--out <summary.csv>]
+```
+
+Reads `<dir>/<n>.json` (only names that are a canonical non-negative integer plus `.json`;
+`.equity.csv` and `.tmp` files are ignored) and writes one CSV. `--out` defaults to
+`<dir>/summary.csv`. `missing.txt` is written next to the CSV, one index per line, and removed
+when nothing is missing. Both files are written via `.tmp` and rename.
+
+Columns, in order:
+
+1. `index`, `run_id`, `strategy`
+2. `params.<key>` for every key that appears in any result's manifest (union, sorted by key)
+3. `product`, `bar`, `start`, `end`, `fees_bps`, `slippage_bps`
+4. `status` (`ok` or `error`)
+5. every metric name that appears in any ok result (union, sorted)
+
+Rows are sorted by `index` (numerically). A cell is empty when the value does not apply: a
+parameter the row's strategy does not have, the metrics of an error row, or the manifest fields
+of an error result that has no manifest. Numbers use the result formatting (`%.10g`, integers
+exact; a `null` metric is empty). Fields containing `,`, `"` or a newline are quoted per RFC 4180;
+lines end in `\n`. The output depends only on the result files, so it is byte-identical across runs.
+
+A result counts as an error if `status` is not `ok`, the file is not valid JSON, or its `index`
+does not match its file name. Results with an index of `N` or more are still listed, and reported
+as unexpected.
+
+Exit codes (what the sweep uses to mark a sweep failed):
+
+| Code | Meaning |
+|---|---|
+| 0 | Every index in `0..N-1` has an `ok` result and there are no unexpected results. |
+| 1 | The CSV was written, but some index is missing, some result is an error, or an index `>= N` exists. Details are on stderr. |
+| 2 | Command-line error, `--results` is not a directory, or the CSV could not be written. |
