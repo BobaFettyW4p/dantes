@@ -9,7 +9,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential g++-13 gcc-13 clang-18 libclang-rt-18-dev \
       cmake ninja-build pkg-config \
-      git curl zip unzip tar ca-certificates \
+      clang-tools-18 git curl zip unzip tar ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 ENV VCPKG_ROOT=/opt/vcpkg \
     VCPKG_FORCE_SYSTEM_BINARIES=1 \
