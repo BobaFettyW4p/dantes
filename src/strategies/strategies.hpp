@@ -9,5 +9,7 @@
 namespace dantes {
 
 [[nodiscard]] Result<std::unique_ptr<Strategy>> make_sma_cross(const Params& params);
+[[nodiscard]] Result<std::unique_ptr<Strategy>> make_breakout(const Params& params);
+[[nodiscard]] Result<std::unique_ptr<Strategy>> make_mean_reversion(const Params& params);
 
 }  // namespace dantes

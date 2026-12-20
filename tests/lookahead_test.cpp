@@ -59,11 +59,18 @@ outcome run_with(Strategy& inner, const std::vector<Bar>& bars) {
 TEST(lookahead, history_never_contains_future_bars) {
   std::mt19937_64 rng(1);
   const auto bars = random_bars(rng, 40, 1'700'000'000LL * 1'000'000'000);
-  auto s = make_strategy("sma_cross", Params{{"fast", 3}, {"slow", 8}});
-  ASSERT_TRUE(s.has_value());
-  const auto o = run_with(*s.value(), bars);
-  EXPECT_TRUE(o.history_ok);
-  EXPECT_EQ(o.decisions.size(), bars.size());
+  const std::vector<std::pair<std::string, Params>> kinds = {
+      {"sma_cross", {{"fast", 3}, {"slow", 8}}},
+      {"breakout", {{"lookback", 5}, {"exit_lookback", 3}}},
+      {"mean_reversion", {{"window", 5}, {"entry_z", 1.0}, {"exit_z", 0.0}}},
+  };
+  for (const auto& [name, params] : kinds) {
+    auto s = make_strategy(name, params);
+    ASSERT_TRUE(s.has_value()) << name;
+    const auto o = run_with(*s.value(), bars);
+    EXPECT_TRUE(o.history_ok) << name;
+    EXPECT_EQ(o.decisions.size(), bars.size()) << name;
+  }
 }
 
 TEST(lookahead, decisions_up_to_t_ignore_every_later_bar) {
@@ -72,10 +79,17 @@ TEST(lookahead, decisions_up_to_t_ignore_every_later_bar) {
   for (std::uint64_t seed = 1; seed <= 4; ++seed) {
     std::mt19937_64 rng(seed);
     const auto original = random_bars(rng, n, t0);
-    for (const bool use_sma : {false, true}) {
-      auto make_one = [&]() -> std::unique_ptr<Strategy> {
-        if (!use_sma) return std::make_unique<hash_strategy>();
-        auto s = make_strategy("sma_cross", Params{{"fast", 2}, {"slow", 5}});
+    const std::vector<std::pair<std::string, Params>> kinds = {
+        {"hash", {}},
+        {"sma_cross", {{"fast", 2}, {"slow", 5}}},
+        {"breakout", {{"lookback", 5}, {"exit_lookback", 3}}},
+        {"mean_reversion", {{"window", 5}, {"entry_z", 0.8}, {"exit_z", 0.2}, {"allow_short", 1}}},
+    };
+    for (const auto& [kind, kind_params] : kinds) {
+      auto make_one = [&, &name = kind, &kp = kind_params]() -> std::unique_ptr<Strategy> {
+        if (name == "hash") return std::make_unique<hash_strategy>();
+        auto s = make_strategy(name, kp);
+        EXPECT_TRUE(s.has_value());
         return std::move(s.value());
       };
       auto base_strategy = make_one();
@@ -92,7 +106,7 @@ TEST(lookahead, decisions_up_to_t_ignore_every_later_bar) {
         ASSERT_TRUE(other.history_ok);
         for (std::size_t i = 0; i <= t; ++i) {
           ASSERT_EQ(base.decisions[i], other.decisions[i])
-              << "seed " << seed << " sma " << use_sma << " t " << t << " decision " << i;
+              << "seed " << seed << " strategy " << kind << " t " << t << " decision " << i;
           // Equity at the close of bar i depends only on bars <= i, so it must match as well.
           ASSERT_EQ(base.result.equity_curve[i].equity, other.result.equity_curve[i].equity);
           ASSERT_EQ(base.result.equity_curve[i].position, other.result.equity_curve[i].position);

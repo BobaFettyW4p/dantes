@@ -11,6 +11,8 @@ add_library(dantes_core STATIC
   portfolio.cpp
   result_writer.cpp
   strategy.cpp
+  strategies/breakout.cpp
+  strategies/mean_reversion.cpp
   strategies/sma_cross.cpp)
 add_library(dantes::core ALIAS dantes_core)
 
