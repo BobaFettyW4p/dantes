@@ -45,7 +45,7 @@ Metrics compute_metrics(std::span<const EquityPoint> curve, std::span<const Fill
   if (n > 0) {
     m.cagr = growth <= 0
                  ? -1.0
-                 : static_cast<double>(std::powl(growth, ppy / static_cast<long double>(n)) - 1);
+                 : static_cast<double>(std::pow(growth, ppy / static_cast<long double>(n)) - 1);
 
     std::vector<long double> r;
     r.reserve(n);
@@ -58,9 +58,9 @@ Metrics compute_metrics(std::span<const EquityPoint> curve, std::span<const Fill
     if (n > 1) {
       long double ss = 0;
       for (const long double x : r) ss += (x - mean) * (x - mean);
-      const long double sd = std::sqrtl(ss / static_cast<long double>(n - 1));
-      m.volatility = static_cast<double>(sd * std::sqrtl(ppy));
-      if (sd > 0) m.sharpe = static_cast<double>(mean / sd * std::sqrtl(ppy));
+      const long double sd = std::sqrt(ss / static_cast<long double>(n - 1));
+      m.volatility = static_cast<double>(sd * std::sqrt(ppy));
+      if (sd > 0) m.sharpe = static_cast<double>(mean / sd * std::sqrt(ppy));
     }
   }
 

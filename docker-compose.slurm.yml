@@ -1,0 +1,148 @@
+# Local Slurm cluster: munge, MariaDB, slurmdbd, slurmctld and three slurmd nodes (c1-c3).
+#   docker compose -f docker-compose.slurm.yml up -d --build
+# Startup order: munge-init -> mariadb -> slurmdbd -> slurmctld -> c1..c3.
+#
+# Env (all optional):
+#   SLURM_DB_PASSWORD  MariaDB password for the slurm user (local only; default "slurm")
+#   DANTES_DATA_DIR    bars: host path or named volume mounted read-only at /data
+#   DANTES_RESULTS_DIR results: host path or named volume mounted read-write at /results
+
+x-slurm-common: &slurm-common
+  restart: unless-stopped
+  networks: [slurm]
+
+x-slurm-munge: &slurm-munge
+  - munge-key:/etc/munge
+
+x-slurmd: &slurmd
+  <<: *slurm-common
+  image: dantes-slurmd
+  # slurmd needs a writable /sys/fs/cgroup to create its stepd scope (see docker/slurm/cgroup.conf).
+  privileged: true
+  volumes:
+    - munge-key:/etc/munge
+    - ${DANTES_DATA_DIR:-dantes-data}:/data:ro
+    - ${DANTES_RESULTS_DIR:-dantes-results}:/results
+  depends_on:
+    munge-init: {condition: service_completed_successfully}
+    slurmctld: {condition: service_healthy}
+  healthcheck:
+    test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6818"]
+    interval: 5s
+    timeout: 5s
+    retries: 20
+    start_period: 10s
+
+services:
+  # Builds the shared base image (dantes-slurm-base) that the other images start FROM, and
+  # generates the munge key into the munge-key volume on first start.
+  munge-init:
+    build:
+      context: docker/slurm
+      dockerfile: base.Dockerfile
+    image: dantes-slurm-base
+    entrypoint: ["/usr/local/bin/dantes-munge-init"]
+    restart: "no"
+    volumes: *slurm-munge
+
+  mariadb:
+    <<: *slurm-common
+    image: mariadb:11.4
+    environment:
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+      MARIADB_DATABASE: slurm_acct_db
+      MARIADB_USER: slurm
+      MARIADB_PASSWORD: ${SLURM_DB_PASSWORD:-slurm}
+    command: ["--innodb-buffer-pool-size=128M", "--innodb-lock-wait-timeout=900"]
+    volumes:
+      - mariadb-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  slurmdbd:
+    <<: *slurm-common
+    build:
+      context: docker/slurm
+      dockerfile: dbd.Dockerfile
+      additional_contexts:
+        dantes-slurm-base: service:munge-init
+    image: dantes-slurmdbd
+    hostname: slurmdbd
+    environment:
+      SLURM_DB_PASSWORD: ${SLURM_DB_PASSWORD:-slurm}
+    volumes: *slurm-munge
+    depends_on:
+      munge-init: {condition: service_completed_successfully}
+      mariadb: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6819"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  slurmctld:
+    <<: *slurm-common
+    build:
+      context: docker/slurm
+      dockerfile: ctld.Dockerfile
+      additional_contexts:
+        dantes-slurm-base: service:munge-init
+    image: dantes-slurmctld
+    hostname: slurmctld
+    volumes:
+      - munge-key:/etc/munge
+      - slurmctld-state:/var/spool/slurmctld
+      - ${DANTES_DATA_DIR:-dantes-data}:/data:ro
+      - ${DANTES_RESULTS_DIR:-dantes-results}:/results
+    depends_on:
+      munge-init: {condition: service_completed_successfully}
+      slurmdbd: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "scontrol", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  # c1 builds the image; c2 and c3 reuse it (same tag), so it is built once.
+  c1:
+    <<: *slurmd
+    build:
+      context: .
+      dockerfile: docker/slurm/slurmd.Dockerfile
+      additional_contexts:
+        dantes-slurm-base: service:munge-init
+    hostname: c1
+
+  c2:
+    <<: *slurmd
+    hostname: c2
+    pull_policy: never
+    depends_on:
+      munge-init: {condition: service_completed_successfully}
+      slurmctld: {condition: service_healthy}
+      c1: {condition: service_healthy}
+
+  c3:
+    <<: *slurmd
+    hostname: c3
+    pull_policy: never
+    depends_on:
+      munge-init: {condition: service_completed_successfully}
+      slurmctld: {condition: service_healthy}
+      c1: {condition: service_healthy}
+
+networks:
+  slurm: {}
+
+volumes:
+  munge-key: {}
+  mariadb-data: {}
+  slurmctld-state: {}
+  dantes-data: {}
+  dantes-results: {}

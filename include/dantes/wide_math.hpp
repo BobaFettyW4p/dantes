@@ -26,7 +26,7 @@ __extension__ using int128 = __int128;
 
 // Long-double raw value to fixed, rounded half away from zero.
 [[nodiscard]] inline fixed round_to_fixed(long double raw) noexcept {
-  return static_cast<fixed>(std::llroundl(raw));
+  return static_cast<fixed>(std::llround(raw));
 }
 
 }  // namespace dantes
