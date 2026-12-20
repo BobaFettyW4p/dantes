@@ -67,7 +67,9 @@ docker compose -f docker-compose.slurm.yml down -v         # wipe everything (ke
   (the working directory there is `/results`).
 - **Mounts:** `/data` read-only on `slurmctld` and `c1`-`c3` (bars); `/results` read-write and shared
   by the same containers; `/opt/dantes/bin` (read-only by convention, baked into the `slurmd` image)
-  holds the `dantes-*` binaries built with the `release` preset and is on `PATH` on the nodes.
+  holds the `dantes-*` binaries built with the `release` preset. It is on `PATH` in a shell on the
+  nodes (`docker compose exec c1 ...`), but jobs inherit the submitter's environment, so batch scripts
+  must call `/opt/dantes/bin/dantes-*` by absolute path.
   Set `DANTES_DATA_DIR` / `DANTES_RESULTS_DIR` to a host path to bind-mount instead of using the
   named volumes `dantes-data` / `dantes-results`.
 - **Secrets:** the munge key is generated into the `munge-key` volume on first start and is never
