@@ -1,0 +1,307 @@
+{
+  "uid": "dantes-sweeps",
+  "title": "Dantes sweeps",
+  "tags": [
+    "dantes"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "timezone": "utc",
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Datasource",
+        "type": "datasource",
+        "query": "grafana-postgresql-datasource",
+        "refresh": 1
+      },
+      {
+        "name": "sweep",
+        "label": "Sweep",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${datasource}"
+        },
+        "query": "SELECT sweep_id AS __text, sweep_id AS __value FROM dantes.sweeps ORDER BY created_at DESC",
+        "definition": "SELECT sweep_id AS __text, sweep_id AS __value FROM dantes.sweeps ORDER BY created_at DESC",
+        "refresh": 1,
+        "sort": 0,
+        "includeAll": false,
+        "multi": false
+      },
+      {
+        "name": "topn",
+        "label": "Top N",
+        "type": "custom",
+        "query": "10,25,50,100",
+        "current": {
+          "text": "10",
+          "value": "10"
+        },
+        "options": [
+          {
+            "text": "10",
+            "value": "10",
+            "selected": true
+          },
+          {
+            "text": "25",
+            "value": "25",
+            "selected": false
+          },
+          {
+            "text": "50",
+            "value": "50",
+            "selected": false
+          },
+          {
+            "text": "100",
+            "value": "100",
+            "selected": false
+          }
+        ]
+      },
+      {
+        "name": "metric",
+        "label": "Rank by",
+        "type": "custom",
+        "query": "sharpe,total_return,cagr,win_rate,exposure",
+        "current": {
+          "text": "sharpe",
+          "value": "sharpe"
+        },
+        "options": [
+          {
+            "text": "sharpe",
+            "value": "sharpe",
+            "selected": true
+          },
+          {
+            "text": "total_return",
+            "value": "total_return",
+            "selected": false
+          },
+          {
+            "text": "cagr",
+            "value": "cagr",
+            "selected": false
+          },
+          {
+            "text": "win_rate",
+            "value": "win_rate",
+            "selected": false
+          },
+          {
+            "text": "exposure",
+            "value": "exposure",
+            "selected": false
+          }
+        ]
+      },
+      {
+        "name": "param",
+        "label": "Parameter",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${datasource}"
+        },
+        "query": "SELECT DISTINCT k FROM dantes.runs, jsonb_object_keys(params) AS k WHERE sweep_id = '${sweep}' ORDER BY 1",
+        "definition": "SELECT DISTINCT k FROM dantes.runs, jsonb_object_keys(params) AS k WHERE sweep_id = '${sweep}' ORDER BY 1",
+        "refresh": 1,
+        "sort": 0,
+        "includeAll": false,
+        "multi": false
+      },
+      {
+        "name": "param2",
+        "label": "Second parameter (heatmap)",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${datasource}"
+        },
+        "query": "SELECT DISTINCT k FROM dantes.runs, jsonb_object_keys(params) AS k WHERE sweep_id = '${sweep}' ORDER BY 1",
+        "definition": "SELECT DISTINCT k FROM dantes.runs, jsonb_object_keys(params) AS k WHERE sweep_id = '${sweep}' ORDER BY 1",
+        "refresh": 1,
+        "sort": 0,
+        "includeAll": false,
+        "multi": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Sweeps",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT s.sweep_id, s.name, s.created_at, s.n_tasks, s.status, (SELECT count(*) FROM dantes.runs r WHERE r.sweep_id = s.sweep_id AND r.status = 'ok') AS ok_runs FROM dantes.sweeps s ORDER BY s.created_at DESC"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Top ${topn} runs by ${metric}",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT idx, strategy, params::text AS params, product, bar, (metrics->>'sharpe')::float8 AS sharpe, (metrics->>'total_return')::float8 AS total_return, (metrics->>'max_drawdown')::float8 AS max_drawdown, (metrics->>'trades')::int AS trades FROM dantes.runs WHERE sweep_id = '${sweep}' AND status = 'ok' AND metrics->>'${metric}' IS NOT NULL ORDER BY (metrics->>'${metric}')::float8 DESC LIMIT ${topn}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Sharpe vs ${param}",
+      "type": "xychart",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT (params->>'${param}')::float8 AS param, (metrics->>'sharpe')::float8 AS sharpe FROM dantes.runs WHERE sweep_id = '${sweep}' AND status = 'ok' AND params->>'${param}' IS NOT NULL AND metrics->>'sharpe' IS NOT NULL ORDER BY 1"
+        }
+      ],
+      "options": {
+        "mapping": "manual",
+        "series": [
+          {
+            "x": {
+              "matcher": {
+                "id": "byName",
+                "options": "param"
+              }
+            },
+            "y": {
+              "matcher": {
+                "id": "byName",
+                "options": "sharpe"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "title": "Mean sharpe: ${param} x ${param2}",
+      "type": "heatmap",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 17,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT (params->>'${param}')::float8 AS x, (params->>'${param2}')::float8 AS y, avg((metrics->>'sharpe')::float8) AS sharpe FROM dantes.runs WHERE sweep_id = '${sweep}' AND status = 'ok' AND params->>'${param}' IS NOT NULL AND params->>'${param2}' IS NOT NULL AND metrics->>'sharpe' IS NOT NULL GROUP BY 1, 2 ORDER BY 1, 2"
+        }
+      ],
+      "options": {
+        "calculate": false
+      }
+    },
+    {
+      "id": 5,
+      "title": "Max drawdown distribution",
+      "type": "barchart",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${datasource}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT floor((metrics->>'max_drawdown')::float8 * 20) / 20 AS drawdown_bucket, count(*) AS runs FROM dantes.runs WHERE sweep_id = '${sweep}' AND status = 'ok' AND metrics->>'max_drawdown' IS NOT NULL GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "options": {
+        "xField": "drawdown_bucket"
+      }
+    }
+  ]
+}
