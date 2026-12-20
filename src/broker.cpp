@@ -28,7 +28,7 @@ std::optional<FillEvent> Broker::fill(const Bar& bar, TargetPosition target,
   const long double target_raw = frac * static_cast<long double>(equity) *
                                  static_cast<long double>(kFixedOne) /
                                  static_cast<long double>(open);
-  fixed delta = static_cast<fixed>(std::truncl(target_raw)) - pos.qty;
+  fixed delta = static_cast<fixed>(std::trunc(target_raw)) - pos.qty;
   if (delta == 0) return std::nullopt;
 
   const bool buy = delta > 0;
@@ -50,8 +50,8 @@ std::optional<FillEvent> Broker::fill(const Bar& bar, TargetPosition target,
       fixed extra = 0;
       if (spare > 0) {
         extra = static_cast<fixed>(
-            std::floorl(static_cast<long double>(spare) * static_cast<long double>(kFixedOne) /
-                        (static_cast<long double>(price) * (1.0L + fee_rate))));
+            std::floor(static_cast<long double>(spare) * static_cast<long double>(kFixedOne) /
+                       (static_cast<long double>(price) * (1.0L + fee_rate))));
       }
       delta = std::min(delta, cover + extra);
       // Rounding of notional and fee can leave us a hair over; step down until it fits.
