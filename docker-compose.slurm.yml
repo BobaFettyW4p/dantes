@@ -17,6 +17,8 @@ x-slurm-munge: &slurm-munge
 x-slurmd: &slurmd
   <<: *slurm-common
   image: dantes-slurmd
+  # slurmd needs a writable /sys/fs/cgroup to create its stepd scope (see docker/slurm/cgroup.conf).
+  privileged: true
   volumes:
     - munge-key:/etc/munge
     - ${DANTES_DATA_DIR:-dantes-data}:/data:ro

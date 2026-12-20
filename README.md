@@ -73,6 +73,10 @@ docker compose -f docker-compose.slurm.yml down -v         # wipe everything (ke
 - **Secrets:** the munge key is generated into the `munge-key` volume on first start and is never
   committed. The MariaDB password defaults to `slurm` for local use only (the database is not
   published); override it with `SLURM_DB_PASSWORD`.
+- **Privileged nodes:** `c1`-`c3` run `privileged: true`. slurmd 23.11 always sets up a cgroup v2
+  scope for its step daemons and there is no systemd in the containers, so `cgroup.conf` sets
+  `IgnoreSystemd=yes` and `entrypoint.sh` pre-creates the scope under a writable `/sys/fs/cgroup`.
+  Local development only; do not reuse this on a shared host.
 - **Failure detection:** `SlurmdTimeout=20`, so a stopped node goes DOWN after about 20 s and its
   `--requeue` jobs are requeued. Restart it with `docker compose -f docker-compose.slurm.yml start c2`
   (`ReturnToService=2` brings it back).

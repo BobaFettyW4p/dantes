@@ -20,4 +20,12 @@ for _ in $(seq 1 30); do
 done
 munge -n >/dev/null
 
+# cgroup scaffolding for slurmd 23.11 without systemd (see docker/slurm/cgroup.conf). slurmd
+# makes /sys/fs/cgroup/system.slice/<node>_slurmstepd.scope and moves itself into it, but does
+# not create the parent, and the slurmstepd processes it forks then look for the scope a second
+# time below it. Pre-create both levels. Only possible where the cgroup mount is writable (the
+# privileged compute nodes); elsewhere this is a no-op.
+scope="system.slice/$(hostname)_slurmstepd.scope"
+mkdir -p "/sys/fs/cgroup/${scope}/${scope}" 2>/dev/null || true
+
 exec "$@"

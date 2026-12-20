@@ -23,7 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && chmod 0700 /etc/munge /var/lib/munge \
     && chmod 0755 /run/munge /var/log/munge
 
-COPY slurm.conf /etc/slurm/slurm.conf
+COPY slurm.conf cgroup.conf /etc/slurm/
 COPY entrypoint.sh /usr/local/bin/dantes-entrypoint
 COPY munge-init.sh /usr/local/bin/dantes-munge-init
 
