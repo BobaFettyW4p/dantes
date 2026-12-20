@@ -1,0 +1,2 @@
+{"run_id":"sma-grid-20260102T030405Z-0000","strategy":"sma_cross","params":{"fast":5,"slow":30},"product":"BTC-USD","bar":"1m","start":"2023-01-01T00:00:00Z","end":"2025-01-01T00:00:00Z","fees_bps":60,"slippage_bps":5,"initial_cash":"10000","allow_short":false,"data_root":"/data/bars"}
+{"run_id":"sma-grid-20260102T030405Z-0001","strategy":"sma_cross","params":{"fast":5,"slow":40},"product":"BTC-USD","bar":"1m","start":"2023-01-01T00:00:00Z","end":"2025-01-01T00:00:00Z","fees_bps":60,"slippage_bps":5,"initial_cash":"10000","allow_short":false,"data_root":"/data/bars"}
