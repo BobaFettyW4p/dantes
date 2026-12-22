@@ -28,6 +28,7 @@ Build 1m bars from captured `matches` frames, and diff them against the REST can
 - [ ] Unit tests on a synthetic match stream: bucket edges, out-of-order frames, duplicate `trade_id`s, and empty minutes (no bar).
 - [ ] A test using a real capture fixture together with a recorded REST fixture for the same window passes the diff, with partial minutes excluded.
 - [ ] `diff` output is deterministic and machine-readable (JSONL per mismatch plus a summary line).
+- [ ] 🧑 **Real-data cross-check** (the fixtures above are synthetic; see `tests/data/bars/README.md`): one full UTC day of a real Cratchet capture, built with `dantes-bars build` and compared to `dantes-backfill` output with `diff --gaps`, reports `unexplained: 0`. Tracked in the PLAN.md ledger.
 
 ## Verify
 ```sh
@@ -36,3 +37,9 @@ ctest --preset dev -R 'bar_builder|bars' && ctest --preset asan -R 'bar_builder|
 
 ## Hand-off
 The `dantes-bars build|diff` CLI, and a README note on running the cross-check on a fresh day of captures.
+
+## Delivered beyond the card (PR #13)
+- `build` writes only the minutes the capture saw completely, and prints that range (`complete_start`, `complete_end`) for `diff`. Partial first and last minutes are excluded this way rather than detected in `diff`.
+- `build` detects gaps in the `trade_id`s (dropped frames) and prints one `gap` line per jump. `diff --gaps FILE` marks mismatches inside a gap as `explained`, and the summary counts `unexplained`.
+- `diff` exits 0 within tolerance, 1 over it, 2 on bad arguments (including an unaligned or inverted window), and 3 on a read error or when both stores are empty in the window.
+- Trade ids are tracked as runs of consecutive ids, so dedup and gap detection cost memory per gap, not per trade.
