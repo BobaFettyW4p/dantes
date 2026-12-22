@@ -1,8 +1,6 @@
 #include "dantes/capture_inspect.hpp"
 
 #include <algorithm>
-#include <array>
-#include <cstdio>
 #include <exception>
 #include <filesystem>
 #include <set>
@@ -179,9 +177,11 @@ std::string format_recv_time(std::int64_t ns) {
   }
   std::string text = format_rfc3339_utc(seconds);  // ends in 'Z'
   text.pop_back();
-  std::array<char, 16> digits{};
-  std::snprintf(digits.data(), digits.size(), ".%09lldZ", static_cast<long long>(frac));
-  return text + digits.data();
+  std::string digits(9, '0');
+  for (std::size_t i = digits.size(); i-- > 0; frac /= 10) {
+    digits[i] = static_cast<char>('0' + frac % 10);
+  }
+  return text + "." + digits + "Z";
 }
 
 json file_report_json(const capture_file_report& report) {

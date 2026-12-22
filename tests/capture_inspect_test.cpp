@@ -79,12 +79,16 @@ TEST(capture_inspect, counts_kinds_per_product) {
 
 TEST(capture_inspect, times_and_longest_gap) {
   const auto r = inspect("full");
-  EXPECT_EQ(dantes::format_recv_time(*r.files[0].first_recv_ns), "2026-12-01T00:00:00.000000000Z");
-  EXPECT_EQ(dantes::format_recv_time(*r.files[0].last_recv_ns), "2026-12-01T00:00:06.000000000Z");
+  EXPECT_EQ(dantes::format_recv_time(dantes::testing::req(r.files[0].first_recv_ns)),
+            "2026-12-01T00:00:00.000000000Z");
+  EXPECT_EQ(dantes::format_recv_time(dantes::testing::req(r.files[0].last_recv_ns)),
+            "2026-12-01T00:00:06.000000000Z");
   EXPECT_EQ(r.files[0].longest_gap_ns, 2'000'000'000);  // 4 s to 6 s
   EXPECT_EQ(r.files[1].longest_gap_ns, 2'000'000'000);  // gaps are not measured across files
-  EXPECT_EQ(*r.total.first_recv_ns, *r.files[0].first_recv_ns);
-  EXPECT_EQ(*r.total.last_recv_ns, *r.files[1].last_recv_ns);
+  EXPECT_EQ(dantes::testing::req(r.total.first_recv_ns),
+            dantes::testing::req(r.files[0].first_recv_ns));
+  EXPECT_EQ(dantes::testing::req(r.total.last_recv_ns),
+            dantes::testing::req(r.files[1].last_recv_ns));
   EXPECT_EQ(dantes::format_recv_time(1'796'083'200'123'456'789LL),
             "2026-12-01T00:00:00.123456789Z");
 }
