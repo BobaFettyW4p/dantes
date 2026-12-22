@@ -70,7 +70,9 @@ dantes-bars diff --a /data/bars-capture --b /data/bars --product BTC-USD \
 - `diff` requires open, high, low and close to match exactly and volume within `--volume-tol-ppm`
   (default 1000 = 0.1%). It prints one JSON line per mismatching minute (`missing_a`,
   `missing_b` or `differs`, with the differing `fields`), then a `summary` line. Exit code 0 within
-  tolerance, 1 over it, 2 on bad arguments, 3 if a store cannot be read.
+  tolerance, 1 over it, 2 on bad arguments (including a window that is not minute aligned or has
+  start >= end), 3 if a store cannot be read or both stores are empty in the window (nothing was
+  compared).
 - `diff --gaps build.jsonl` (save `build`'s output to a file) marks each mismatch whose minute
   lies in a gap as `"explained":true`, and the summary counts `explained` and `unexplained`
   mismatches. The exit code is unchanged: an explained mismatch is still data the capture lost.

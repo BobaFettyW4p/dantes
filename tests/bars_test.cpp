@@ -405,6 +405,23 @@ TEST(bars_cli, a_dropped_frame_is_reported_as_a_gap_and_explains_the_mismatch) {
             3);
 }
 
+TEST(bars_cli, a_window_with_no_bars_on_either_side_is_not_a_pass) {
+  temp_dir tmp;
+  load_rest_fixture(tmp.path() / "a");
+  load_rest_fixture(tmp.path() / "b");
+  // Valid window, but the fixture bars are on 2026-12-01.
+  const auto empty = run_bars(
+      tmp.path(), {"diff", "--a", (tmp.path() / "a").string(), "--b", (tmp.path() / "b").string(),
+                   "--product", "BTC-USD", "--start", "2026-12-05", "--end", "2026-12-06"});
+  EXPECT_EQ(empty.exit_code, 3);
+  EXPECT_TRUE(empty.out.empty());
+  // The same stores over the right window match.
+  const auto full = run_bars(
+      tmp.path(), {"diff", "--a", (tmp.path() / "a").string(), "--b", (tmp.path() / "b").string(),
+                   "--product", "BTC-USD", "--start", "2026-12-01", "--end", "2026-12-02"});
+  EXPECT_EQ(full.exit_code, 0);
+}
+
 TEST(bars_cli, usage_errors_and_missing_input) {
   temp_dir tmp;
   EXPECT_EQ(run_bars(tmp.path(), {}).exit_code, 2);
@@ -416,6 +433,19 @@ TEST(bars_cli, usage_errors_and_missing_input) {
                                   "2026-12-01", "--end", "2026-12-02", "--volume-tol-ppm", "-1"})
                 .exit_code,
             2);
+  // A flag cannot be another flag's value.
+  EXPECT_EQ(
+      run_bars(tmp.path(), {"build", "--captures", "--product", "BTC-USD", "--out", "o"}).exit_code,
+      2);
+  // Swapped, equal and unaligned windows are usage errors, not vacuous passes.
+  const auto window = [&](const char* start, const char* end) {
+    return run_bars(tmp.path(), {"diff", "--a", "x", "--b", "y", "--product", "BTC-USD", "--start",
+                                 start, "--end", end})
+        .exit_code;
+  };
+  EXPECT_EQ(window("2026-12-02", "2026-12-01"), 2);
+  EXPECT_EQ(window("2026-12-01", "2026-12-01"), 2);
+  EXPECT_EQ(window("2026-12-01T00:00:30Z", "2026-12-02"), 2);
   // A store that does not exist is a read error (3), not a mismatch (1).
   EXPECT_EQ(run_bars(tmp.path(), {"diff", "--a", (tmp.path() / "x").string(), "--b",
                                   (tmp.path() / "y").string(), "--product", "BTC-USD", "--start",

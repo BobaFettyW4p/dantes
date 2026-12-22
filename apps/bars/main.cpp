@@ -67,7 +67,7 @@ std::optional<std::string> parse_pairs(const std::vector<std::string>& args,
     if (std::find(allowed.begin(), allowed.end(), args[i]) == allowed.end()) {
       return "unknown argument: " + args[i];
     }
-    if (i + 1 >= args.size()) {
+    if (i + 1 >= args.size() || args[i + 1].starts_with("--")) {
       return args[i] + " needs a value";
     }
     out.emplace_back(args[i], args[i + 1]);
@@ -152,8 +152,10 @@ int run_build(const std::vector<std::string>& args) {
     g["after"] = iso(gap.prev_time_ns);
     g["before"] = iso(gap.next_time_ns);
     // The minutes whose bars the missing trades could have changed.
-    g["affected_start"] = iso(gap.prev_time_ns / bar_ns * bar_ns);
-    g["affected_end"] = iso(gap.next_time_ns / bar_ns * bar_ns + bar_ns);
+    const std::int64_t lo = std::min(gap.prev_time_ns, gap.next_time_ns);
+    const std::int64_t hi = std::max(gap.prev_time_ns, gap.next_time_ns);
+    g["affected_start"] = iso(lo / bar_ns * bar_ns);
+    g["affected_end"] = iso(hi / bar_ns * bar_ns + bar_ns);
     print_line(g);
   }
   dantes::json::object line;
@@ -309,6 +311,11 @@ int run_diff(const std::vector<std::string>& args) {
     usage(std::cerr);
     return exit_usage;
   }
+  const std::int64_t bar_ns = dantes::candle_seconds * ns_per_second;
+  if (*start % bar_ns != 0 || *end % bar_ns != 0 || *start >= *end) {
+    std::cerr << "dantes-bars diff: --start and --end must be minute aligned with start < end\n";
+    return exit_usage;
+  }
   std::int64_t tol_ppm = 1000;
   if (const std::string text = get(kv, "--volume-tol-ppm"); !text.empty()) {
     char* tail = nullptr;
@@ -328,6 +335,11 @@ int run_diff(const std::vector<std::string>& args) {
   const auto bars_b = read_all(root_b, key, *start, *end);
   if (!bars_b) {
     std::cerr << "dantes-bars diff: B: " << bars_b.error().message << '\n';
+    return exit_error;
+  }
+  if (bars_a.value().empty() && bars_b.value().empty()) {
+    std::cerr << "dantes-bars diff: neither store has bars for " << product << " in the window;"
+              << " nothing was compared\n";
     return exit_error;
   }
   std::vector<dantes::bar_mismatch> mismatches;
