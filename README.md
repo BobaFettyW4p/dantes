@@ -40,6 +40,50 @@ dantes-backfill --products BTC-USD,ETH-USD --start 2023-01-01 --end 2025-01-01 -
   Prices are converted from JSON doubles; see the precision note in `docs/bar-format.md`.
 - Two years of one product is about 2,400 requests, roughly 15 minutes at the default rate.
 
+## Bars from captures
+
+`dantes-bars build` makes 1-minute bars from the `match` frames in Cratchet's daily capture files
+(`<dir>/<YYYY-MM-DD>.jsonl`), and `dantes-bars diff` compares two bar stores. Together they check
+the capture pipeline against Coinbase's REST candles.
+
+```bash
+dantes-bars build --captures /data/capture --product BTC-USD --out /data/bars-capture > build.jsonl
+# last line: {"type":"build",...,"complete_start":"2026-12-01T00:01:00Z","complete_end":"2026-12-01T23:58:00Z"}
+dantes-backfill --product BTC-USD --start 2026-12-01T00:01:00Z --end 2026-12-01T23:58:00Z --out /data/bars
+dantes-bars diff --a /data/bars-capture --b /data/bars --product BTC-USD \
+  --start 2026-12-01T00:01:00Z --end 2026-12-01T23:58:00Z --gaps build.jsonl
+```
+
+- Trades are bucketed by trade time. Open and close are the first and last trade by `trade_id`
+  (arrival order does not matter), and a repeated `trade_id` is dropped. `last_match` snapshots
+  are skipped.
+- Only minutes the capture saw completely are written: the minute the capture started in is
+  partial, and so is any minute that ended less than 5 s before the last frame. `build` prints
+  that range (`complete_start`, `complete_end`) in its JSON summary line, the last line it prints;
+  use it as `--start` and `--end` for the diff. Write to a root separate from the REST bars
+  (`/data/bars-capture`).
+- Coinbase trade ids are consecutive, so a jump in the ids the capture saw means dropped frames
+  (a reconnect, a restart). `build` prints one `gap` line per jump before the summary, with the
+  missing ids and the minutes they could have changed (`affected_start`, `affected_end`), and
+  counts them in the summary (`trade_gaps`, `trades_missing`). Trades lost before the first or
+  after the last id seen cannot be detected.
+- `diff` requires open, high, low and close to match exactly and volume within `--volume-tol-ppm`
+  (default 1000 = 0.1%). It prints one JSON line per mismatching minute (`missing_a`,
+  `missing_b` or `differs`, with the differing `fields`), then a `summary` line. Exit code 0 within
+  tolerance, 1 over it, 2 on bad arguments (including a window that is not minute aligned or has
+  start >= end), 3 if a store cannot be read or both stores are empty in the window (nothing was
+  compared).
+- `diff --gaps build.jsonl` (save `build`'s output to a file) marks each mismatch whose minute
+  lies in a gap as `"explained":true`, and the summary counts `explained` and `unexplained`
+  mismatches. The exit code is unchanged: an explained mismatch is still data the capture lost.
+  **Unexplained** mismatches are the ones that point at a bar-builder or bucketing bug. Minutes with no trades are
+  absent on both sides and are not reported.
+- To cross-check a fresh day: let Cratchet capture for a day, wait for the REST candles of that
+  day to be final, then run the three commands above. Any mismatch inside the complete range is a
+  real discrepancy: a dropped frame or reconnect gap on the capture side, or a bar-builder bug.
+- `tests/data/bars/` holds a small synthetic capture and REST pair used by the tests. It is not
+  recorded from the live feed, so the real-data check above is still worth running once.
+
 ## Adding code
 
 - App: create `apps/<name>/main.cpp` and add `dantes_add_app(<name>)` to `apps/CMakeLists.txt`.

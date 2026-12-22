@@ -2,7 +2,7 @@
 vcpkg_from_git(
   OUT_SOURCE_PATH SOURCE_PATH
   URL https://github.com/BobaFettyW4p/cratchet.git
-  REF c30db53ddcbc1963cc2f0ec2f151fe2f58352355
+  REF aac5872b283efd21bf2c83fa33927985e44b9df6
 )
 
 vcpkg_cmake_configure(

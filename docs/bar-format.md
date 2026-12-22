@@ -67,5 +67,7 @@ the 8th decimal on the double's true binary value). A double carries about 15-17
 digits, so a value that Coinbase printed with more digits than that (for example a volume with
 8 decimals above roughly 10^7 units) can differ from the exchange's decimal by a few units of
 1e-8. Typical prices (`93455.5`) and volumes (`12.34567891`) convert exactly to their decimal
-text. Bars built from captures (D4) parse decimal strings with `parse_fixed` and do not have this
-caveat, which is why the D4 cross-check allows 0.1% on volume.
+text. Bars built from captures (`dantes-bars build`) go through the same conversion: Cratchet's
+parser decodes `match` prices and sizes to doubles, and `fixed_from_double` turns them into fixed
+point. That is exact for the usual magnitudes, and the 0.1% volume tolerance of `dantes-bars diff`
+covers the rest.
