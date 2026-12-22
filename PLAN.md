@@ -111,6 +111,8 @@ Each card begins with a block of fields (`id`, `name`, `repo`, `deps`, `kind`) t
 | D12 | dantes | blocked | Tick mode (waits on D15 and D16, and on book health looking acceptable on a real capture) | D6, D15, D16 | [D12](tasks/D12-tick-mode.md) | blocked |
 | D15 | dantes | human-verify | `dantes-bars inspect` and the capture setup guide | D4 | [D15](tasks/D15-capture-inspect.md) | open, 🧑 pending |
 | D16 | dantes | human-verify | Product tick sizes and the order-book health check | D15 | [D16](tasks/D16-book-health.md) | open, 🧑 pending |
+| D17 | dantes | human-verify | `dantes monitor`: capture liveness checks and raw-capture retention, by email through cron | D15 | [D17](tasks/D17-capture-monitor.md) | open, 🧑 pending |
+| D18 | dantes | human-verify | `dantes crosscheck`: the daily capture-vs-REST check | D4, D15, D17 | [D18](tasks/D18-daily-crosscheck.md) | open, 🧑 pending |
 | D13 | dantes | optional, touches CI | Parquet `BarStore` backend | D2 | [D13](tasks/D13-parquet-backend.md) | optional |
 | D14 | dantes | optional | slurmrestd front, Slinky, pybind11 | D9 | [D14](tasks/D14-optional-extensions.md) | optional |
 
@@ -126,6 +128,13 @@ Checks that an agent could not run (no Docker, Slurm, Postgres, network or Kuber
   - [ ] A real capture of the tick-mode config (matches, ticker, level2_batch, heartbeat; see `docs/capture.md`) after at least 30 minutes: `dantes-bars inspect --require match,ticker,l2,heartbeat` exits 0. Note `bytes` per hour, `recv_out_of_order` and `longest_gap_s`.
 - D16, book health
   - [ ] `dantes-bars health` on at least one full UTC day of that capture. Note `healthy_fraction`, tickers checked and disagreeing, snapshots and `rejected_changes`, and decide the threshold D12 will use.
+- D17, capture monitor (on the capture host)
+  - [ ] `echo test | mail -s test <you>` arrives. The crontab lines from `docs/ops.md` are installed.
+  - [ ] Stopping the capture produces an email at the next monitor run. Starting it again silences it.
+  - [ ] `retain` without `--apply` lists only files older than the retention window; with `--apply` it deletes them.
+- D18, daily cross-check
+  - [ ] Three consecutive unattended days of reports that match a manual `build`, `backfill` and `diff` for one day. Record the observed `completeness` and unexplained mismatches here, and set `--max-missing-fraction` from them.
+  - [ ] A forced failure (empty `--captures`, or a stopped capture) produces an email.
 - D7, Slurm cluster (`docker compose -f docker-compose.slurm.yml up`)
   - [ ] `sinfo` shows 3 idle nodes about 60 s after `up`.
   - [ ] `scripts/slurm-smoke.sh` passes, with array tasks spread across more than one node.
@@ -151,6 +160,8 @@ graph LR
   D8 --> D10a --> D10b
   D9 --> D14
   D4 --> D15 --> D16
+  D15 --> D17 --> D18
+  D4 --> D18
   D6 & D15 & D16 --> D12
   L2 --> L4
   L1
@@ -176,7 +187,8 @@ The waves below fall out of the dependency graph on their own. They're listed on
 | 7 | D8 | |
 | 8 | D9, D10a | |
 | 9 | D10b | |
-| 10 | D15, then D16 | Both add a subcommand to `dantes-bars`, so D16 waits for D15 to avoid a merge conflict in `apps/bars/main.cpp`. |
+| 10 | D15, then D16; D17 beside D16 | D16 waits for D15 because both add a subcommand to `dantes-bars` (`apps/bars/main.cpp`). D17 is Python (`tools/dantes/`) and only needs D15's `--require` vocabulary. |
+| 11 | D18 | Adds a subcommand to the same Python CLI as D17, so it waits for it. |
 | later | L4, D12, D13, D14 | optional or blocked |
 
 One-time setup on the server:
