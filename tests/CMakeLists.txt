@@ -3,7 +3,9 @@ find_package(GTest CONFIG REQUIRED)
 # Add a test: create tests/<name>_test.cpp and list it here.
 add_executable(dantes_tests
   aggregate_test.cpp
+  bar_builder_test.cpp
   bar_store_test.cpp
+  bars_test.cpp
   breakout_test.cpp
   bt_test.cpp
   broker_test.cpp
@@ -23,10 +25,11 @@ add_executable(dantes_tests
 target_compile_definitions(dantes_tests PRIVATE
   DANTES_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
   DANTES_DOCS_DIR="${PROJECT_SOURCE_DIR}/docs"
+  DANTES_BARS_EXE="$<TARGET_FILE:dantes-bars>"
   DANTES_BT_EXE="$<TARGET_FILE:dantes-bt>"
   DANTES_AGGREGATE_EXE="$<TARGET_FILE:dantes-aggregate>")
-# bt_test and aggregate_test run the real binaries.
-add_dependencies(dantes_tests dantes-bt dantes-aggregate)
+# bt_test, aggregate_test and bars_test run the real binaries.
+add_dependencies(dantes_tests dantes-bt dantes-aggregate dantes-bars)
 target_link_libraries(dantes_tests PRIVATE
   dantes_options
   dantes::core

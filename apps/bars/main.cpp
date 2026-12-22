@@ -1,0 +1,318 @@
+// dantes-bars: builds 1-minute bars from Cratchet captures, and diffs two bar stores.
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <cstdlib>
+#include <exception>
+#include <filesystem>
+#include <iostream>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "cratchet/timestamp.hpp"
+#include "dantes/bar_builder.hpp"
+#include "dantes/bar_diff.hpp"
+#include "dantes/bar_store.hpp"
+#include "dantes/capture_trades.hpp"
+#include "dantes/coinbase_rest.hpp"
+#include "dantes/fixed.hpp"
+#include "dantes/json.hpp"
+
+namespace {
+
+using dantes::ns_per_second;
+
+constexpr int exit_ok = 0;
+constexpr int exit_failed = 1;  // build: error; diff: mismatches over tolerance
+constexpr int exit_usage = 2;
+constexpr int exit_error = 3;  // diff: could not read a store
+
+void usage(std::ostream& to) {
+  to << "usage: dantes-bars build --captures DIR --product P --out ROOT\n"
+        "                         [--first-day YYYY-MM-DD] [--last-day YYYY-MM-DD]\n"
+        "       dantes-bars diff --a ROOT --b ROOT --product P --start T --end T\n"
+        "                        [--volume-tol-ppm N]\n"
+        "  build: 1m bars from the `match` frames of the daily capture files in DIR, written to "
+        "the\n"
+        "         bar store at ROOT (use a root separate from the REST bars). Only bars that the\n"
+        "         capture saw completely are written. Prints one JSON summary line, including the\n"
+        "         complete range to pass to diff. Exit 0, 1 on error, 2 on bad arguments.\n"
+        "  diff:  compares the bars of [start, end) in two stores: OHLC exactly, volume within\n"
+        "         N ppm (default 1000 = 0.1%). Prints one JSON line per mismatch, then a summary\n"
+        "         line. Exit 0 within tolerance, 1 over it, 2 on bad arguments, 3 on a read "
+        "error.\n"
+        "  T is YYYY-MM-DD or RFC 3339 (UTC, minute aligned).\n";
+}
+
+std::optional<std::int64_t> parse_time_ns(std::string_view text) {
+  if (text.size() == 10) {
+    return cratchet::parse_rfc3339_ns(std::string(text) + "T00:00:00Z");
+  }
+  return cratchet::parse_rfc3339_ns(text);
+}
+
+std::string iso(std::int64_t ns) { return dantes::format_rfc3339_utc(ns / ns_per_second); }
+
+// "--name value" pairs only. Returns an error message or nullopt.
+std::optional<std::string> parse_pairs(const std::vector<std::string>& args,
+                                       const std::vector<std::string>& allowed,
+                                       std::vector<std::pair<std::string, std::string>>& out) {
+  for (std::size_t i = 0; i < args.size(); i += 2) {
+    if (std::find(allowed.begin(), allowed.end(), args[i]) == allowed.end()) {
+      return "unknown argument: " + args[i];
+    }
+    if (i + 1 >= args.size()) {
+      return args[i] + " needs a value";
+    }
+    out.emplace_back(args[i], args[i + 1]);
+  }
+  return std::nullopt;
+}
+
+std::string get(const std::vector<std::pair<std::string, std::string>>& kv, std::string_view name) {
+  std::string value;
+  for (const auto& [k, v] : kv) {
+    if (k == name) {
+      value = v;  // the last occurrence wins
+    }
+  }
+  return value;
+}
+
+void print_line(const dantes::json& value) { std::cout << dantes::to_json_text(value) << '\n'; }
+
+// ---- build ------------------------------------------------------------------------------
+
+int run_build(const std::vector<std::string>& args) {
+  std::vector<std::pair<std::string, std::string>> kv;
+  if (const auto err = parse_pairs(
+          args, {"--captures", "--product", "--out", "--first-day", "--last-day"}, kv)) {
+    std::cerr << "dantes-bars build: " << *err << '\n';
+    usage(std::cerr);
+    return exit_usage;
+  }
+  const std::string captures = get(kv, "--captures");
+  const std::string product = get(kv, "--product");
+  const std::string out_root = get(kv, "--out");
+  if (captures.empty() || product.empty() || out_root.empty()) {
+    std::cerr << "dantes-bars build: --captures, --product and --out are required\n";
+    usage(std::cerr);
+    return exit_usage;
+  }
+  const std::chrono::seconds bar(dantes::candle_seconds);
+  dantes::bar_builder builder(bar);
+  const auto summary = dantes::read_capture_trades(captures, product, get(kv, "--first-day"),
+                                                   get(kv, "--last-day"), builder);
+  if (!summary) {
+    std::cerr << "dantes-bars build: " << summary.error().message << '\n';
+    return exit_failed;
+  }
+  const dantes::capture_summary& cap = summary.value();
+  if (cap.frames == 0) {
+    std::cerr << "dantes-bars build: the capture files hold no frames\n";
+    return exit_failed;
+  }
+  const auto range = dantes::capture_complete_range(cap.first_recv_ns, cap.last_recv_ns, bar);
+  std::vector<dantes::Bar> bars = builder.bars();
+  std::size_t partial = 0;
+  if (range) {
+    const std::size_t before = bars.size();
+    std::erase_if(bars, [&](const dantes::Bar& b) {
+      return b.ts_open_ns < range->start_ns || b.ts_open_ns >= range->end_ns;
+    });
+    partial = before - bars.size();
+  } else {
+    partial = bars.size();
+    bars.clear();
+  }
+  if (!bars.empty()) {
+    const auto store = dantes::make_binary_bar_store(out_root);
+    if (auto written = store->write(dantes::BarKey{product, bar}, bars); !written) {
+      std::cerr << "dantes-bars build: store write failed: " << written.error().message << '\n';
+      return exit_failed;
+    }
+  }
+  dantes::json::object line;
+  line["type"] = "build";
+  line["product"] = product;
+  line["bar_s"] = dantes::candle_seconds;
+  line["files"] = cap.files;
+  line["frames"] = cap.frames;
+  line["bad_frames"] = cap.bad_frames;
+  line["matches"] = cap.matches;
+  line["trades"] = builder.stats().trades;
+  line["duplicates"] = builder.stats().duplicates;
+  line["bars_written"] = bars.size();
+  line["bars_partial_skipped"] = partial;
+  line["capture_first_recv"] = iso(cap.first_recv_ns);
+  line["capture_last_recv"] = iso(cap.last_recv_ns);
+  if (range) {
+    line["complete_start"] = iso(range->start_ns);
+    line["complete_end"] = iso(range->end_ns);
+  } else {
+    line["complete_start"] = dantes::json();
+    line["complete_end"] = dantes::json();
+  }
+  print_line(line);
+  if (!range) {
+    std::cerr << "dantes-bars build: the capture is too short to contain a complete minute\n";
+    return exit_failed;
+  }
+  return exit_ok;
+}
+
+// ---- diff -------------------------------------------------------------------------------
+
+dantes::json bar_json(const std::optional<dantes::Bar>& bar) {
+  if (!bar) {
+    return {};
+  }
+  dantes::json::object o;
+  o["open"] = dantes::format_fixed(bar->open);
+  o["high"] = dantes::format_fixed(bar->high);
+  o["low"] = dantes::format_fixed(bar->low);
+  o["close"] = dantes::format_fixed(bar->close);
+  o["volume"] = dantes::format_fixed(bar->volume);
+  return o;
+}
+
+dantes::json mismatch_json(const dantes::bar_mismatch& m) {
+  dantes::json::object o;
+  o["type"] = "mismatch";
+  o["ts"] = iso(m.ts_open_ns);
+  switch (m.kind) {
+    case dantes::diff_kind::missing_a:
+      o["kind"] = "missing_a";
+      break;
+    case dantes::diff_kind::missing_b:
+      o["kind"] = "missing_b";
+      break;
+    case dantes::diff_kind::differs:
+      o["kind"] = "differs";
+      break;
+  }
+  dantes::json::array fields;
+  if (m.open) fields.emplace_back("open");
+  if (m.high) fields.emplace_back("high");
+  if (m.low) fields.emplace_back("low");
+  if (m.close) fields.emplace_back("close");
+  if (m.volume) fields.emplace_back("volume");
+  o["fields"] = std::move(fields);
+  o["a"] = bar_json(m.a);
+  o["b"] = bar_json(m.b);
+  return o;
+}
+
+dantes::Result<std::vector<dantes::Bar>> read_all(const std::string& root,
+                                                  const dantes::BarKey& key, std::int64_t start_ns,
+                                                  std::int64_t end_ns) {
+  using result_t = dantes::Result<std::vector<dantes::Bar>>;
+  if (!std::filesystem::exists(root)) {
+    return result_t::fail(
+        dantes::Error{dantes::ErrorCode::io, "bar store root does not exist: " + root});
+  }
+  const auto store = dantes::make_binary_bar_store(root);
+  auto reader = store->read(key, start_ns, end_ns);
+  if (!reader) {
+    return result_t::fail(reader.error());
+  }
+  std::vector<dantes::Bar> bars;
+  for (auto chunk = reader.value()->next_chunk(); !chunk.empty();
+       chunk = reader.value()->next_chunk()) {
+    bars.insert(bars.end(), chunk.begin(), chunk.end());
+  }
+  return result_t::ok(std::move(bars));
+}
+
+int run_diff(const std::vector<std::string>& args) {
+  std::vector<std::pair<std::string, std::string>> kv;
+  if (const auto err = parse_pairs(
+          args, {"--a", "--b", "--product", "--start", "--end", "--volume-tol-ppm"}, kv)) {
+    std::cerr << "dantes-bars diff: " << *err << '\n';
+    usage(std::cerr);
+    return exit_usage;
+  }
+  const std::string root_a = get(kv, "--a");
+  const std::string root_b = get(kv, "--b");
+  const std::string product = get(kv, "--product");
+  const auto start = parse_time_ns(get(kv, "--start"));
+  const auto end = parse_time_ns(get(kv, "--end"));
+  if (root_a.empty() || root_b.empty() || product.empty() || !start || !end) {
+    std::cerr << "dantes-bars diff: --a, --b, --product and valid --start and --end are required\n";
+    usage(std::cerr);
+    return exit_usage;
+  }
+  std::int64_t tol_ppm = 1000;
+  if (const std::string text = get(kv, "--volume-tol-ppm"); !text.empty()) {
+    char* tail = nullptr;
+    const long long parsed = std::strtoll(text.c_str(), &tail, 10);
+    if (tail == text.c_str() || *tail != '\0' || parsed < 0 || parsed > 1'000'000) {
+      std::cerr << "dantes-bars diff: bad --volume-tol-ppm: " << text << '\n';
+      return exit_usage;
+    }
+    tol_ppm = parsed;
+  }
+  const dantes::BarKey key{product, std::chrono::seconds(dantes::candle_seconds)};
+  const auto bars_a = read_all(root_a, key, *start, *end);
+  if (!bars_a) {
+    std::cerr << "dantes-bars diff: A: " << bars_a.error().message << '\n';
+    return exit_error;
+  }
+  const auto bars_b = read_all(root_b, key, *start, *end);
+  if (!bars_b) {
+    std::cerr << "dantes-bars diff: B: " << bars_b.error().message << '\n';
+    return exit_error;
+  }
+  std::vector<dantes::bar_mismatch> mismatches;
+  const dantes::diff_summary s =
+      dantes::diff_bars(bars_a.value(), bars_b.value(), tol_ppm, mismatches);
+  for (const auto& m : mismatches) {
+    print_line(mismatch_json(m));
+  }
+  dantes::json::object line;
+  line["type"] = "summary";
+  line["product"] = product;
+  line["start"] = iso(*start);
+  line["end"] = iso(*end);
+  line["bars_a"] = s.bars_a;
+  line["bars_b"] = s.bars_b;
+  line["matched"] = s.matched;
+  line["missing_a"] = s.missing_a;
+  line["missing_b"] = s.missing_b;
+  line["differs"] = s.differs;
+  line["volume_tol_ppm"] = tol_ppm;
+  line["ok"] = s.ok();
+  print_line(line);
+  return s.ok() ? exit_ok : exit_failed;
+}
+
+int run(const std::vector<std::string>& args) {
+  if (args.empty() || args[0] == "--help" || args[0] == "-h") {
+    usage(args.empty() ? std::cerr : std::cout);
+    return args.empty() ? exit_usage : exit_ok;
+  }
+  const std::vector<std::string> rest(args.begin() + 1, args.end());
+  if (args[0] == "build") {
+    return run_build(rest);
+  }
+  if (args[0] == "diff") {
+    return run_diff(rest);
+  }
+  std::cerr << "dantes-bars: unknown subcommand: " << args[0] << '\n';
+  usage(std::cerr);
+  return exit_usage;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  try {
+    return run(std::vector<std::string>(argv + 1, argv + argc));
+  } catch (const std::exception& e) {
+    std::cerr << "dantes-bars: " << e.what() << '\n';
+    return exit_error;
+  }
+}

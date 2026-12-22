@@ -10,7 +10,7 @@ endfunction()
 
 dantes_add_app(bt)
 dantes_add_app(aggregate)
-# dantes-backfill and dantes-bars arrive in D3 and D4.
+dantes_add_app(bars)
 dantes_add_app(backfill)
 find_package(CURL REQUIRED)
 target_link_libraries(dantes-backfill PRIVATE CURL::libcurl)
