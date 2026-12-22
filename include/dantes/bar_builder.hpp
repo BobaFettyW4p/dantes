@@ -6,7 +6,6 @@
 #include <map>
 #include <optional>
 #include <span>
-#include <unordered_map>
 #include <vector>
 
 #include "dantes/bar.hpp"
@@ -64,16 +63,30 @@ class bar_builder {
   // after the last id seen cannot be detected.
   [[nodiscard]] std::vector<trade_gap> gaps() const;
 
+  // Number of runs of consecutive trade ids held (1 + the number of gaps); what dedup and gap
+  // detection cost in memory.
+  [[nodiscard]] std::size_t tracked_id_runs() const noexcept { return id_runs_.size(); }
+
  private:
+  // Records a trade id; false if it was already seen.
+  bool note_id(std::int64_t id, std::int64_t time_ns);
+
   struct bucket {
     std::int64_t first_id;
     std::int64_t last_id;
     fixed open, high, low, close, volume;
   };
   std::int64_t bar_ns_;
-  std::map<std::int64_t, bucket> buckets_;               // by ts_open_ns
-  std::unordered_map<std::int64_t, std::int64_t> seen_;  // trade_id -> trade time; never iterated
-                                                         // for output without sorting
+  std::map<std::int64_t, bucket> buckets_;  // by ts_open_ns
+  // The trade ids seen so far as runs of consecutive ids, keyed by the first id of the run. Ids
+  // are consecutive on a healthy feed, so this stays tiny: one run per gap, not one entry per
+  // trade. Each run keeps the trade times of its first and last id, for gap reporting.
+  struct id_run {
+    std::int64_t last_id;
+    std::int64_t first_time_ns;
+    std::int64_t last_time_ns;
+  };
+  std::map<std::int64_t, id_run> id_runs_;
   build_stats stats_;
 };
 

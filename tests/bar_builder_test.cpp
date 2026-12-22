@@ -154,4 +154,51 @@ TEST(bar_builder, a_jump_in_trade_ids_is_a_gap_with_the_surrounding_trade_times)
   EXPECT_EQ(gaps[1].missing(), 3);
 }
 
+TEST(bar_builder, id_tracking_merges_runs_whatever_the_arrival_order) {
+  dantes::bar_builder b{minute};
+  for (const std::int64_t id : {10, 14, 12, 11, 13}) {  // 12 joins left or right, 11 and 13 bridge
+    b.add(tr(id, id, 100, 1));
+  }
+  EXPECT_EQ(b.tracked_id_runs(), 1U);
+  EXPECT_TRUE(b.gaps().empty());
+  EXPECT_EQ(b.stats().duplicates, 0U);
+  b.add(tr(12, 12, 100, 1));  // inside the run
+  b.add(tr(10, 10, 100, 1));  // first id of the run
+  b.add(tr(14, 14, 100, 1));  // last id of the run
+  EXPECT_EQ(b.stats().duplicates, 3U);
+  EXPECT_EQ(b.stats().trades, 5U);
+}
+
+TEST(bar_builder, gap_times_come_from_the_trades_next_to_the_gap_after_merging) {
+  dantes::bar_builder b{minute};
+  b.add(tr(3, 300, 100, 1));
+  b.add(tr(1, 100, 100, 1));
+  b.add(tr(2, 200, 100, 1));  // run 1..3
+  b.add(tr(7, 700, 100, 1));
+  b.add(tr(6, 600, 100, 1));  // run 6..7
+  b.add(tr(5, 500, 100, 1));  // run 5..7, a hole 4 remains
+  const auto gaps = b.gaps();
+  ASSERT_EQ(gaps.size(), 1U);
+  EXPECT_EQ(gaps[0].first_missing_id, 4);
+  EXPECT_EQ(gaps[0].last_missing_id, 4);
+  EXPECT_EQ(gaps[0].prev_time_ns, t0 + 300);
+  EXPECT_EQ(gaps[0].next_time_ns, t0 + 500);
+  EXPECT_EQ(b.tracked_id_runs(), 2U);
+}
+
+TEST(bar_builder, a_million_consecutive_trades_are_one_id_run) {
+  dantes::bar_builder b{minute};
+  constexpr std::int64_t n = 1'000'000;
+  for (std::int64_t id = 0; id < n; id += 2) {  // evens first, then odds: worst case for merging
+    b.add(dantes::trade{t0 + id, id, fx(1), 1});
+  }
+  EXPECT_EQ(b.tracked_id_runs(), static_cast<std::size_t>(n / 2));
+  for (std::int64_t id = 1; id < n; id += 2) {
+    b.add(dantes::trade{t0 + id, id, fx(1), 1});
+  }
+  EXPECT_EQ(b.tracked_id_runs(), 1U);
+  EXPECT_TRUE(b.gaps().empty());
+  EXPECT_EQ(b.stats().trades, static_cast<std::size_t>(n));
+}
+
 }  // namespace

@@ -26,7 +26,7 @@ bar_builder::bar_builder(std::chrono::seconds bar) : bar_ns_(bar.count() * ns_pe
 }
 
 void bar_builder::add(const trade& t) {
-  if (!seen_.emplace(t.trade_id, t.time_ns).second) {
+  if (!note_id(t.trade_id, t.time_ns)) {
     ++stats_.duplicates;
     return;
   }
@@ -60,15 +60,37 @@ std::vector<Bar> bar_builder::bars() const {
   return out;
 }
 
+bool bar_builder::note_id(std::int64_t id, std::int64_t time_ns) {
+  auto right = id_runs_.upper_bound(id);  // first run starting after id
+  auto left = right == id_runs_.begin() ? id_runs_.end() : std::prev(right);
+  if (left != id_runs_.end() && id <= left->second.last_id) {
+    return false;  // already inside a run
+  }
+  const bool joins_left = left != id_runs_.end() && left->second.last_id + 1 == id;
+  const bool joins_right = right != id_runs_.end() && right->first == id + 1;
+  if (joins_left && joins_right) {
+    left->second.last_id = right->second.last_id;
+    left->second.last_time_ns = right->second.last_time_ns;
+    id_runs_.erase(right);
+  } else if (joins_left) {
+    left->second.last_id = id;
+    left->second.last_time_ns = time_ns;
+  } else if (joins_right) {
+    const id_run merged{right->second.last_id, time_ns, right->second.last_time_ns};
+    id_runs_.erase(right);
+    id_runs_.emplace(id, merged);
+  } else {
+    id_runs_.emplace(id, id_run{id, time_ns, time_ns});
+  }
+  return true;
+}
+
 std::vector<trade_gap> bar_builder::gaps() const {
-  std::vector<std::pair<std::int64_t, std::int64_t>> ids(seen_.begin(), seen_.end());
-  std::sort(ids.begin(), ids.end());
   std::vector<trade_gap> out;
-  for (std::size_t i = 1; i < ids.size(); ++i) {
-    if (ids[i].first > ids[i - 1].first + 1) {
-      out.push_back(
-          trade_gap{ids[i - 1].first + 1, ids[i].first - 1, ids[i - 1].second, ids[i].second});
-    }
+  for (auto it = id_runs_.begin(); it != id_runs_.end() && std::next(it) != id_runs_.end(); ++it) {
+    const auto next = std::next(it);
+    out.push_back(trade_gap{it->second.last_id + 1, next->first - 1, it->second.last_time_ns,
+                            next->second.first_time_ns});
   }
   return out;
 }
