@@ -127,6 +127,21 @@ TEST(bars_diff, volume_tolerance_is_relative_and_exact) {
   EXPECT_FALSE(dantes::volume_within(-1, -1, 1000));
 }
 
+TEST(bars_diff, mark_explained_covers_only_minutes_inside_a_span) {
+  const std::vector<dantes::Bar> a{bar_at(1), bar_at(3)};
+  const std::vector<dantes::Bar> b{bar_at(2), bar_at(3, 200'000'000)};
+  std::vector<dantes::bar_mismatch> out;
+  auto s = dantes::diff_bars(a, b, 1000, out);
+  ASSERT_EQ(out.size(), 3U);  // minute 1 only in A, minute 2 only in B, minute 3 differs
+  const std::vector<dantes::time_span> spans{{t0 + 2 * min_ns, t0 + 3 * min_ns}};
+  dantes::mark_explained(out, spans, s);
+  EXPECT_FALSE(out[0].explained);
+  EXPECT_TRUE(out[1].explained);   // [start, end) contains minute 2
+  EXPECT_FALSE(out[2].explained);  // the end is exclusive
+  EXPECT_EQ(s.explained, 1U);
+  EXPECT_FALSE(s.ok());  // explained mismatches are still mismatches
+}
+
 // ---- capture reading -----------------------------------------------------------------------
 
 TEST(bars_capture, fixture_builds_the_expected_bars) {
@@ -140,6 +155,7 @@ TEST(bars_capture, fixture_builds_the_expected_bars) {
             15U);  // 14 distinct trades plus the replayed 109; no last_match
   EXPECT_EQ(builder.stats().trades, 14U);
   EXPECT_EQ(builder.stats().duplicates, 1U);
+  EXPECT_TRUE(builder.gaps().empty());
   EXPECT_EQ(summary.value().first_recv_ns, t0 + 30'500'000'000);
   EXPECT_EQ(summary.value().last_recv_ns, t0 + 320 * 1'000'000'000LL);
 
@@ -257,6 +273,8 @@ TEST(bars_cli, build_then_diff_against_rest_passes_over_the_complete_range) {
   EXPECT_EQ(summary.find("type")->as_string(), "build");
   EXPECT_EQ(summary.find("trades")->as_int(), 14);
   EXPECT_EQ(summary.find("duplicates")->as_int(), 1);
+  EXPECT_EQ(summary.find("trade_gaps")->as_int(), 0);
+  EXPECT_EQ(summary.find("trades_missing")->as_int(), 0);
   EXPECT_EQ(summary.find("bars_written")->as_int(), 3);
   EXPECT_EQ(summary.find("bars_partial_skipped")->as_int(), 2);
   EXPECT_EQ(summary.find("complete_start")->as_string(), "2026-12-01T00:01:00Z");
@@ -306,6 +324,85 @@ TEST(bars_cli, diff_is_deterministic_machine_readable_and_exits_nonzero_over_tol
   const dantes::json s = parse_line(lines[2]);
   EXPECT_EQ(s.find("missing_a")->as_int(), 2);
   EXPECT_FALSE(s.find("ok")->as_bool());
+}
+
+// A copy of the fixture capture without the frame of trade 108 (minute 00:02).
+fs::path capture_without_trade_108(const fs::path& tmp) {
+  const fs::path dir = tmp / "capture_gap";
+  fs::create_directories(dir);
+  std::istringstream in(slurp(data_dir / "2026-12-01.jsonl"));
+  std::ofstream out(dir / "2026-12-01.jsonl");
+  for (std::string line; std::getline(in, line);) {
+    if (line.find(R"(\"trade_id\":108,)") == std::string::npos) out << line << '\n';
+  }
+  return dir;
+}
+
+TEST(bars_cli, a_dropped_frame_is_reported_as_a_gap_and_explains_the_mismatch) {
+  temp_dir tmp;
+  const fs::path capture = capture_without_trade_108(tmp.path());
+  const fs::path root = tmp.path() / "bars";
+  const auto build = run_bars(tmp.path(), {"build", "--captures", capture.string(), "--product",
+                                           "BTC-USD", "--out", root.string()});
+  ASSERT_EQ(build.exit_code, 0) << build.err;
+  const auto lines = lines_of(build.out);
+  ASSERT_EQ(lines.size(), 2U);  // the gap, then the summary
+  const dantes::json gap = parse_line(lines[0]);
+  EXPECT_EQ(gap.find("type")->as_string(), "gap");
+  EXPECT_EQ(gap.find("first_missing_id")->as_int(), 108);
+  EXPECT_EQ(gap.find("last_missing_id")->as_int(), 108);
+  EXPECT_EQ(gap.find("missing")->as_int(), 1);
+  EXPECT_EQ(gap.find("after")->as_string(), "2026-12-01T00:02:00Z");
+  EXPECT_EQ(gap.find("before")->as_string(), "2026-12-01T00:02:59Z");
+  EXPECT_EQ(gap.find("affected_start")->as_string(), "2026-12-01T00:02:00Z");
+  EXPECT_EQ(gap.find("affected_end")->as_string(), "2026-12-01T00:03:00Z");
+  const dantes::json summary = parse_line(lines[1]);
+  EXPECT_EQ(summary.find("trade_gaps")->as_int(), 1);
+  EXPECT_EQ(summary.find("trades_missing")->as_int(), 1);
+  const fs::path gaps_file = tmp.path() / "build.jsonl";
+  { std::ofstream(gaps_file) << build.out; }
+
+  load_rest_fixture(tmp.path() / "rest");
+  const std::vector<std::string> base{"diff",
+                                      "--a",
+                                      root.string(),
+                                      "--b",
+                                      (tmp.path() / "rest").string(),
+                                      "--product",
+                                      "BTC-USD",
+                                      "--start",
+                                      "2026-12-01T00:01:00Z",
+                                      "--end",
+                                      "2026-12-01T00:05:00Z"};
+  const auto plain = run_bars(tmp.path(), base);
+  EXPECT_EQ(plain.exit_code, 1);
+  auto plain_lines = lines_of(plain.out);
+  ASSERT_EQ(plain_lines.size(), 2U);
+  EXPECT_FALSE(parse_line(plain_lines[0]).find("explained")->as_bool());
+  EXPECT_EQ(parse_line(plain_lines[1]).find("unexplained")->as_int(), 1);
+
+  auto with_gaps = base;
+  with_gaps.insert(with_gaps.end(), {"--gaps", gaps_file.string()});
+  const auto explained = run_bars(tmp.path(), with_gaps);
+  EXPECT_EQ(explained.exit_code, 1);  // still a mismatch
+  const auto explained_lines = lines_of(explained.out);
+  ASSERT_EQ(explained_lines.size(), 2U);
+  const dantes::json m = parse_line(explained_lines[0]);
+  EXPECT_EQ(m.find("ts")->as_string(), "2026-12-01T00:02:00Z");
+  EXPECT_EQ(m.find("kind")->as_string(), "differs");
+  EXPECT_TRUE(m.find("explained")->as_bool());
+  const dantes::json s = parse_line(explained_lines[1]);
+  EXPECT_EQ(s.find("explained")->as_int(), 1);
+  EXPECT_EQ(s.find("unexplained")->as_int(), 0);
+
+  EXPECT_EQ(run_bars(tmp.path(),
+                     [&] {
+                       auto args = base;
+                       args.insert(args.end(), {"--gaps", (tmp.path() / "missing.jsonl").string()});
+                       return args;
+                     }())
+                .exit_code,
+            3);
 }
 
 TEST(bars_cli, usage_errors_and_missing_input) {

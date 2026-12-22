@@ -62,4 +62,17 @@ diff_summary diff_bars(std::span<const Bar> a, std::span<const Bar> b, std::int6
   return s;
 }
 
+void mark_explained(std::vector<bar_mismatch>& mismatches, std::span<const time_span> spans,
+                    diff_summary& summary) {
+  summary.explained = 0;
+  for (bar_mismatch& m : mismatches) {
+    m.explained = std::any_of(spans.begin(), spans.end(), [&](const time_span& span) {
+      return m.ts_open_ns >= span.start_ns && m.ts_open_ns < span.end_ns;
+    });
+    if (m.explained) {
+      ++summary.explained;
+    }
+  }
+}
+
 }  // namespace dantes

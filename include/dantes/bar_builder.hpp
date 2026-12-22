@@ -6,7 +6,7 @@
 #include <map>
 #include <optional>
 #include <span>
-#include <unordered_set>
+#include <unordered_map>
 #include <vector>
 
 #include "dantes/bar.hpp"
@@ -25,6 +25,20 @@ struct trade {
 struct build_stats {
   std::size_t trades = 0;      // distinct trades added
   std::size_t duplicates = 0;  // trades dropped because their trade_id was already seen
+};
+
+// Trades missing from a stream: Coinbase trade ids are consecutive per product, so a jump from
+// one seen id to the next means frames were dropped (a disconnect, a restart, a slow consumer).
+struct trade_gap {
+  std::int64_t first_missing_id;
+  std::int64_t last_missing_id;
+  std::int64_t prev_time_ns;  // trade time of the last trade seen before the gap
+  std::int64_t next_time_ns;  // trade time of the first trade seen after it
+  // The missing trades happened between those two times, so they can change any bar from
+  // the one containing prev_time_ns to the one containing next_time_ns.
+  [[nodiscard]] std::int64_t missing() const noexcept {
+    return last_missing_id - first_missing_id + 1;
+  }
 };
 
 // Builds fixed-size bars from a stream of trades, the way Coinbase builds its REST candles:
@@ -46,6 +60,10 @@ class bar_builder {
   [[nodiscard]] std::vector<Bar> bars() const;
   [[nodiscard]] const build_stats& stats() const noexcept { return stats_; }
 
+  // Gaps between the trade ids seen so far, ordered by id. Trades missing before the first or
+  // after the last id seen cannot be detected.
+  [[nodiscard]] std::vector<trade_gap> gaps() const;
+
  private:
   struct bucket {
     std::int64_t first_id;
@@ -53,8 +71,9 @@ class bar_builder {
     fixed open, high, low, close, volume;
   };
   std::int64_t bar_ns_;
-  std::map<std::int64_t, bucket> buckets_;     // by ts_open_ns
-  std::unordered_set<std::int64_t> seen_ids_;  // membership only, never iterated
+  std::map<std::int64_t, bucket> buckets_;               // by ts_open_ns
+  std::unordered_map<std::int64_t, std::int64_t> seen_;  // trade_id -> trade time; never iterated
+                                                         // for output without sorting
   build_stats stats_;
 };
 

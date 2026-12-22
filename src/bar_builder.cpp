@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 namespace dantes {
 
@@ -25,7 +26,7 @@ bar_builder::bar_builder(std::chrono::seconds bar) : bar_ns_(bar.count() * ns_pe
 }
 
 void bar_builder::add(const trade& t) {
-  if (!seen_ids_.insert(t.trade_id).second) {
+  if (!seen_.emplace(t.trade_id, t.time_ns).second) {
     ++stats_.duplicates;
     return;
   }
@@ -55,6 +56,19 @@ std::vector<Bar> bar_builder::bars() const {
   out.reserve(buckets_.size());
   for (const auto& [ts, b] : buckets_) {
     out.push_back(Bar{ts, b.open, b.high, b.low, b.close, b.volume});
+  }
+  return out;
+}
+
+std::vector<trade_gap> bar_builder::gaps() const {
+  std::vector<std::pair<std::int64_t, std::int64_t>> ids(seen_.begin(), seen_.end());
+  std::sort(ids.begin(), ids.end());
+  std::vector<trade_gap> out;
+  for (std::size_t i = 1; i < ids.size(); ++i) {
+    if (ids[i].first > ids[i - 1].first + 1) {
+      out.push_back(
+          trade_gap{ids[i - 1].first + 1, ids[i].first - 1, ids[i - 1].second, ids[i].second});
+    }
   }
   return out;
 }

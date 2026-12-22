@@ -128,4 +128,30 @@ TEST(bar_builder, complete_range_is_empty_for_a_short_capture) {
   EXPECT_FALSE(dantes::capture_complete_range(t0, t0, minute).has_value());
 }
 
+TEST(bar_builder, consecutive_ids_have_no_gaps_whatever_the_arrival_order) {
+  dantes::bar_builder b{minute};
+  for (const std::int64_t id : {3, 1, 5, 2, 4, 4, 1}) {
+    b.add(tr(id, id * 10, 100, 1));
+  }
+  EXPECT_TRUE(b.gaps().empty());
+}
+
+TEST(bar_builder, a_jump_in_trade_ids_is_a_gap_with_the_surrounding_trade_times) {
+  dantes::bar_builder b{minute};
+  b.add(tr(10, 5, 100, 1));
+  b.add(tr(11, min_ns + 7, 100, 1));
+  b.add(tr(15, 3 * min_ns + 9, 100, 1));  // 12, 13, 14 missing
+  b.add(tr(16, 3 * min_ns + 10, 100, 1));
+  b.add(tr(20, 5 * min_ns, 100, 1));  // 17..19 missing
+  const auto gaps = b.gaps();
+  ASSERT_EQ(gaps.size(), 2U);
+  EXPECT_EQ(gaps[0].first_missing_id, 12);
+  EXPECT_EQ(gaps[0].last_missing_id, 14);
+  EXPECT_EQ(gaps[0].missing(), 3);
+  EXPECT_EQ(gaps[0].prev_time_ns, t0 + min_ns + 7);
+  EXPECT_EQ(gaps[0].next_time_ns, t0 + 3 * min_ns + 9);
+  EXPECT_EQ(gaps[1].first_missing_id, 17);
+  EXPECT_EQ(gaps[1].missing(), 3);
+}
+
 }  // namespace

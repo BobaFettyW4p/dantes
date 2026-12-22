@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <optional>
 #include <string>
@@ -34,12 +35,14 @@ void usage(std::ostream& to) {
   to << "usage: dantes-bars build --captures DIR --product P --out ROOT\n"
         "                         [--first-day YYYY-MM-DD] [--last-day YYYY-MM-DD]\n"
         "       dantes-bars diff --a ROOT --b ROOT --product P --start T --end T\n"
-        "                        [--volume-tol-ppm N]\n"
+        "                        [--volume-tol-ppm N] [--gaps FILE]\n"
         "  build: 1m bars from the `match` frames of the daily capture files in DIR, written to "
         "the\n"
         "         bar store at ROOT (use a root separate from the REST bars). Only bars that the\n"
-        "         capture saw completely are written. Prints one JSON summary line, including the\n"
-        "         complete range to pass to diff. Exit 0, 1 on error, 2 on bad arguments.\n"
+        "         capture saw completely are written. Prints one JSON line per gap in the trade "
+        "ids\n"
+        "         (dropped frames), then a JSON summary line with the complete range to pass to\n"
+        "         diff. Exit 0, 1 on error, 2 on bad arguments.\n"
         "  diff:  compares the bars of [start, end) in two stores: OHLC exactly, volume within\n"
         "         N ppm (default 1000 = 0.1%). Prints one JSON line per mismatch, then a summary\n"
         "         line. Exit 0 within tolerance, 1 over it, 2 on bad arguments, 3 on a read "
@@ -135,6 +138,24 @@ int run_build(const std::vector<std::string>& args) {
       return exit_failed;
     }
   }
+  const std::int64_t bar_ns = dantes::candle_seconds * ns_per_second;
+  const std::vector<dantes::trade_gap> gaps = builder.gaps();
+  std::int64_t trades_missing = 0;
+  for (const dantes::trade_gap& gap : gaps) {
+    trades_missing += gap.missing();
+    dantes::json::object g;
+    g["type"] = "gap";
+    g["product"] = product;
+    g["first_missing_id"] = gap.first_missing_id;
+    g["last_missing_id"] = gap.last_missing_id;
+    g["missing"] = gap.missing();
+    g["after"] = iso(gap.prev_time_ns);
+    g["before"] = iso(gap.next_time_ns);
+    // The minutes whose bars the missing trades could have changed.
+    g["affected_start"] = iso(gap.prev_time_ns / bar_ns * bar_ns);
+    g["affected_end"] = iso(gap.next_time_ns / bar_ns * bar_ns + bar_ns);
+    print_line(g);
+  }
   dantes::json::object line;
   line["type"] = "build";
   line["product"] = product;
@@ -145,6 +166,8 @@ int run_build(const std::vector<std::string>& args) {
   line["matches"] = cap.matches;
   line["trades"] = builder.stats().trades;
   line["duplicates"] = builder.stats().duplicates;
+  line["trade_gaps"] = gaps.size();
+  line["trades_missing"] = trades_missing;
   line["bars_written"] = bars.size();
   line["bars_partial_skipped"] = partial;
   line["capture_first_recv"] = iso(cap.first_recv_ns);
@@ -201,9 +224,49 @@ dantes::json mismatch_json(const dantes::bar_mismatch& m) {
   if (m.close) fields.emplace_back("close");
   if (m.volume) fields.emplace_back("volume");
   o["fields"] = std::move(fields);
+  o["explained"] = m.explained;
   o["a"] = bar_json(m.a);
   o["b"] = bar_json(m.b);
   return o;
+}
+
+// The affected spans of the `gap` lines in a file (other lines, such as build's summary, are
+// ignored).
+dantes::Result<std::vector<dantes::time_span>> read_gap_spans(const std::string& path) {
+  using result_t = dantes::Result<std::vector<dantes::time_span>>;
+  std::ifstream in(path);
+  if (!in) {
+    return result_t::fail(dantes::Error{dantes::ErrorCode::io, "cannot read " + path});
+  }
+  std::vector<dantes::time_span> spans;
+  std::string line;
+  for (std::size_t number = 1; std::getline(in, line); ++number) {
+    if (line.empty()) {
+      continue;
+    }
+    const auto parsed = dantes::parse_json(line);
+    if (!parsed || !parsed.value().is_object()) {
+      return result_t::fail(dantes::Error{
+          dantes::ErrorCode::parse, path + ":" + std::to_string(number) + ": not a JSON object"});
+    }
+    const dantes::json* type = parsed.value().find("type");
+    if (type == nullptr || !type->is_string() || type->as_string() != "gap") {
+      continue;
+    }
+    const dantes::json* start = parsed.value().find("affected_start");
+    const dantes::json* end = parsed.value().find("affected_end");
+    const auto start_ns =
+        start != nullptr && start->is_string() ? parse_time_ns(start->as_string()) : std::nullopt;
+    const auto end_ns =
+        end != nullptr && end->is_string() ? parse_time_ns(end->as_string()) : std::nullopt;
+    if (!start_ns || !end_ns) {
+      return result_t::fail(dantes::Error{
+          dantes::ErrorCode::parse,
+          path + ":" + std::to_string(number) + ": gap line without affected_start/affected_end"});
+    }
+    spans.push_back({*start_ns, *end_ns});
+  }
+  return result_t::ok(std::move(spans));
 }
 
 dantes::Result<std::vector<dantes::Bar>> read_all(const std::string& root,
@@ -230,7 +293,8 @@ dantes::Result<std::vector<dantes::Bar>> read_all(const std::string& root,
 int run_diff(const std::vector<std::string>& args) {
   std::vector<std::pair<std::string, std::string>> kv;
   if (const auto err = parse_pairs(
-          args, {"--a", "--b", "--product", "--start", "--end", "--volume-tol-ppm"}, kv)) {
+          args, {"--a", "--b", "--product", "--start", "--end", "--volume-tol-ppm", "--gaps"},
+          kv)) {
     std::cerr << "dantes-bars diff: " << *err << '\n';
     usage(std::cerr);
     return exit_usage;
@@ -267,8 +331,15 @@ int run_diff(const std::vector<std::string>& args) {
     return exit_error;
   }
   std::vector<dantes::bar_mismatch> mismatches;
-  const dantes::diff_summary s =
-      dantes::diff_bars(bars_a.value(), bars_b.value(), tol_ppm, mismatches);
+  dantes::diff_summary s = dantes::diff_bars(bars_a.value(), bars_b.value(), tol_ppm, mismatches);
+  if (const std::string gaps_path = get(kv, "--gaps"); !gaps_path.empty()) {
+    const auto spans = read_gap_spans(gaps_path);
+    if (!spans) {
+      std::cerr << "dantes-bars diff: " << spans.error().message << '\n';
+      return exit_error;
+    }
+    dantes::mark_explained(mismatches, spans.value(), s);
+  }
   for (const auto& m : mismatches) {
     print_line(mismatch_json(m));
   }
@@ -283,6 +354,8 @@ int run_diff(const std::vector<std::string>& args) {
   line["missing_a"] = s.missing_a;
   line["missing_b"] = s.missing_b;
   line["differs"] = s.differs;
+  line["explained"] = s.explained;
+  line["unexplained"] = s.missing_a + s.missing_b + s.differs - s.explained;
   line["volume_tol_ppm"] = tol_ppm;
   line["ok"] = s.ok();
   print_line(line);
