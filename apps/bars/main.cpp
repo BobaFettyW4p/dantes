@@ -17,6 +17,7 @@
 #include "dantes/bar_builder.hpp"
 #include "dantes/bar_diff.hpp"
 #include "dantes/bar_store.hpp"
+#include "dantes/capture_inspect.hpp"
 #include "dantes/capture_trades.hpp"
 #include "dantes/coinbase_rest.hpp"
 #include "dantes/fixed.hpp"
@@ -47,6 +48,10 @@ void usage(std::ostream& to) {
         "         N ppm (default 1000 = 0.1%). Prints one JSON line per mismatch, then a summary\n"
         "         line. Exit 0 within tolerance, 1 over it, 2 on bad arguments, 3 on a read "
         "error.\n"
+        "  inspect: one pass over the capture files in DIR. Prints one `file` JSON line per file\n"
+        "         and a `summary` line (counts by kind and product, `warnings`). With --require\n"
+        "         (comma list of match, ticker, l2, heartbeat) exit 1 if any is absent. Exit 0\n"
+        "         otherwise, 2 on bad arguments, 3 on an unreadable or malformed capture.\n"
         "  T is YYYY-MM-DD or RFC 3339 (UTC, minute aligned).\n";
 }
 
@@ -374,6 +379,84 @@ int run_diff(const std::vector<std::string>& args) {
   return s.ok() ? exit_ok : exit_failed;
 }
 
+// ---- inspect ----------------------------------------------------------------------------
+
+bool is_day(std::string_view text) {
+  if (text.size() != 10 || text[4] != '-' || text[7] != '-') {
+    return false;
+  }
+  return std::all_of(text.begin(), text.end(),
+                     [](char c) { return c == '-' || (c >= '0' && c <= '9'); });
+}
+
+// "match" -> kind name in the counts; "l2" -> "l2update".
+std::optional<std::string> required_kind(std::string_view name) {
+  if (name == "match" || name == "ticker" || name == "heartbeat") {
+    return std::string(name);
+  }
+  if (name == "l2") {
+    return "l2update";
+  }
+  return std::nullopt;
+}
+
+int run_inspect(const std::vector<std::string>& args) {
+  std::vector<std::pair<std::string, std::string>> kv;
+  if (const auto err =
+          parse_pairs(args, {"--captures", "--first-day", "--last-day", "--require"}, kv)) {
+    std::cerr << "dantes-bars inspect: " << *err << '\n';
+    usage(std::cerr);
+    return exit_usage;
+  }
+  const std::string captures = get(kv, "--captures");
+  const std::string first_day = get(kv, "--first-day");
+  const std::string last_day = get(kv, "--last-day");
+  if (captures.empty()) {
+    std::cerr << "dantes-bars inspect: --captures is required\n";
+    usage(std::cerr);
+    return exit_usage;
+  }
+  for (const std::string* day : {&first_day, &last_day}) {
+    if (!day->empty() && !is_day(*day)) {
+      std::cerr << "dantes-bars inspect: days are YYYY-MM-DD, got " << *day << '\n';
+      return exit_usage;
+    }
+  }
+  std::vector<std::pair<std::string, std::string>> required;  // (name given, kind)
+  if (const std::string list = get(kv, "--require"); !list.empty()) {
+    std::size_t pos = 0;
+    while (pos <= list.size()) {
+      const std::size_t comma = std::min(list.find(',', pos), list.size());
+      const std::string name = list.substr(pos, comma - pos);
+      const auto kind = required_kind(name);
+      if (!kind) {
+        std::cerr << "dantes-bars inspect: --require takes match, ticker, l2, heartbeat; got '"
+                  << name << "'\n";
+        return exit_usage;
+      }
+      required.emplace_back(name, *kind);
+      pos = comma + 1;
+    }
+  }
+  const auto inspection = dantes::inspect_captures(captures, first_day, last_day);
+  if (!inspection) {
+    std::cerr << "dantes-bars inspect: " << inspection.error().message << '\n';
+    return exit_error;
+  }
+  for (const auto& file : inspection.value().files) {
+    print_line(dantes::file_report_json(file));
+  }
+  print_line(dantes::summary_json(inspection.value()));
+  int code = exit_ok;
+  for (const auto& [name, kind] : required) {
+    if (dantes::count_kind(inspection.value().total.by_kind, kind) == 0) {
+      std::cerr << "dantes-bars inspect: required kind absent: " << name << '\n';
+      code = exit_failed;
+    }
+  }
+  return code;
+}
+
 int run(const std::vector<std::string>& args) {
   if (args.empty() || args[0] == "--help" || args[0] == "-h") {
     usage(args.empty() ? std::cerr : std::cout);
@@ -385,6 +468,9 @@ int run(const std::vector<std::string>& args) {
   }
   if (args[0] == "diff") {
     return run_diff(rest);
+  }
+  if (args[0] == "inspect") {
+    return run_inspect(rest);
   }
   std::cerr << "dantes-bars: unknown subcommand: " << args[0] << '\n';
   usage(std::cerr);

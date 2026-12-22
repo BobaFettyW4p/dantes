@@ -84,6 +84,11 @@ dantes-bars diff --a /data/bars-capture --b /data/bars --product BTC-USD \
 - `tests/data/bars/` holds a small synthetic capture and REST pair used by the tests. It is not
   recorded from the live feed, so the real-data check above is still worth running once.
 
+Before bars or ticks can be built, the capture has to record the right channels (`matches`, and
+`level2_batch` for tick mode). `docs/capture.md` says what to record, and `dantes-bars inspect
+--captures DIR [--require match,ticker,l2,heartbeat]` shows what a capture directory holds and
+whether it is usable.
+
 ## Adding code
 
 - App: create `apps/<name>/main.cpp` and add `dantes_add_app(<name>)` to `apps/CMakeLists.txt`.
