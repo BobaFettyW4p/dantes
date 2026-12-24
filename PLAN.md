@@ -115,6 +115,7 @@ Each card begins with a block of fields (`id`, `name`, `repo`, `deps`, `kind`) t
 | D18 | dantes | human-verify | `dantes crosscheck`: the daily capture-vs-REST check | D4, D15, D17 | [D18](tasks/D18-daily-crosscheck.md) | open, 🧑 pending |
 | D13 | dantes | optional, touches CI | Parquet `BarStore` backend | D2 | [D13](tasks/D13-parquet-backend.md) | optional |
 | D14 | dantes | optional | slurmrestd front, Slinky, pybind11 | D9 | [D14](tasks/D14-optional-extensions.md) | optional |
+| V1 | dantes | agent | `scripts/verify.sh` and the `.claude/skills/verify` skill | none | [V1](tasks/V1-verify-skill.md) | open |
 
 ## Human verification ledger
 
