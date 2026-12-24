@@ -11,17 +11,22 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
+#include "cratchet/capture.hpp"
+#include "cratchet/coinbase/parser.hpp"
 #include "cratchet/timestamp.hpp"
 #include "dantes/bar_builder.hpp"
 #include "dantes/bar_diff.hpp"
 #include "dantes/bar_store.hpp"
+#include "dantes/book_health.hpp"
 #include "dantes/capture_inspect.hpp"
 #include "dantes/capture_trades.hpp"
 #include "dantes/coinbase_rest.hpp"
 #include "dantes/fixed.hpp"
 #include "dantes/json.hpp"
+#include "dantes/product_table.hpp"
 
 namespace {
 
@@ -37,6 +42,10 @@ void usage(std::ostream& to) {
         "                         [--first-day YYYY-MM-DD] [--last-day YYYY-MM-DD]\n"
         "       dantes-bars diff --a ROOT --b ROOT --product P --start T --end T\n"
         "                        [--volume-tol-ppm N] [--gaps FILE]\n"
+        "       dantes-bars inspect --captures DIR [--first-day D] [--last-day D] [--require "
+        "KINDS]\n"
+        "       dantes-bars health --captures DIR --product P --products FILE [--skew-ms N]\n"
+        "                          [--first-day D] [--last-day D]\n"
         "  build: 1m bars from the `match` frames of the daily capture files in DIR, written to "
         "the\n"
         "         bar store at ROOT (use a root separate from the REST bars). Only bars that the\n"
@@ -52,6 +61,15 @@ void usage(std::ostream& to) {
         "         and a `summary` line (counts by kind and product, `warnings`). With --require\n"
         "         (comma list of match, ticker, l2, heartbeat) exit 1 if any is absent. Exit 0\n"
         "         otherwise, 2 on bad arguments, 3 on an unreadable or malformed capture.\n"
+        "  health: one pass over the captures of one product: replays its level2 frames into an\n"
+        "         order book and checks the top of book against `ticker`. --products is the saved\n"
+        "         `GET /products` response (tick sizes). Prints one `unhealthy` JSON line per "
+        "window\n"
+        "         of untrusted book time, then a `summary` line. --skew-ms (default 250) is how "
+        "long\n"
+        "         a disagreement must last to count. Exit 0 always, 2 on bad arguments, 3 on a "
+        "read\n"
+        "         error or an unknown product. See docs/book-health.md.\n"
         "  T is YYYY-MM-DD or RFC 3339 (UTC, minute aligned).\n";
 }
 
@@ -457,6 +475,151 @@ int run_inspect(const std::vector<std::string>& args) {
   return code;
 }
 
+// ---- health -----------------------------------------------------------------------------
+
+struct health_frames {
+  std::size_t files = 0;
+  std::size_t frames = 0;
+  std::size_t bad_frames = 0;
+};
+
+// Replays the frames of `product` from the capture files into `health`.
+dantes::Result<health_frames> replay_into(const std::string& dir, std::string_view product,
+                                          std::string_view first_day, std::string_view last_day,
+                                          dantes::book_health& health) {
+  using result_t = dantes::Result<health_frames>;
+  health_frames counts;
+  try {
+    const std::vector<std::string> paths =
+        cratchet::capture_files_in_range(dir, first_day, last_day);
+    if (paths.empty()) {
+      return result_t::fail(
+          dantes::Error{dantes::ErrorCode::io, "no capture files (<YYYY-MM-DD>.jsonl) in " + dir});
+    }
+    cratchet::coinbase::parser parser;
+    for (const auto& path : paths) {
+      ++counts.files;
+      cratchet::capture_reader reader(path);
+      while (const auto frame = reader.next()) {
+        const auto parsed = parser.parse(frame->msg);
+        if (!parsed) {
+          ++counts.bad_frames;
+          continue;
+        }
+        const auto& message = parsed.value();
+        std::string_view id;
+        if (const auto* m = std::get_if<cratchet::coinbase::snapshot>(&message)) {
+          id = m->product_id;
+        } else if (const auto* u = std::get_if<cratchet::coinbase::l2update>(&message)) {
+          id = u->product_id;
+        } else if (const auto* t = std::get_if<cratchet::coinbase::ticker>(&message)) {
+          id = t->product_id;
+        }
+        if (id != product) {
+          continue;
+        }
+        ++counts.frames;
+        health.on_message(frame->recv_ns, message);
+      }
+    }
+  } catch (const std::exception& e) {
+    return result_t::fail(
+        dantes::Error{dantes::ErrorCode::io, std::string("capture read failed: ") + e.what()});
+  }
+  return result_t::ok(counts);
+}
+
+int run_health(const std::vector<std::string>& args) {
+  std::vector<std::pair<std::string, std::string>> kv;
+  if (const auto err = parse_pairs(
+          args, {"--captures", "--product", "--products", "--skew-ms", "--first-day", "--last-day"},
+          kv)) {
+    std::cerr << "dantes-bars health: " << *err << '\n';
+    usage(std::cerr);
+    return exit_usage;
+  }
+  const std::string captures = get(kv, "--captures");
+  const std::string product = get(kv, "--product");
+  const std::string products_path = get(kv, "--products");
+  const std::string first_day = get(kv, "--first-day");
+  const std::string last_day = get(kv, "--last-day");
+  if (captures.empty() || product.empty() || products_path.empty()) {
+    std::cerr << "dantes-bars health: --captures, --product and --products are required\n";
+    usage(std::cerr);
+    return exit_usage;
+  }
+  for (const std::string* day : {&first_day, &last_day}) {
+    if (!day->empty() && !is_day(*day)) {
+      std::cerr << "dantes-bars health: days are YYYY-MM-DD, got " << *day << '\n';
+      return exit_usage;
+    }
+  }
+  std::int64_t skew_ms = dantes::default_book_skew_ns / 1'000'000;
+  if (const std::string text = get(kv, "--skew-ms"); !text.empty()) {
+    char* tail = nullptr;
+    const long long parsed = std::strtoll(text.c_str(), &tail, 10);
+    if (tail == text.c_str() || *tail != '\0' || parsed < 0 || parsed > 3'600'000) {
+      std::cerr << "dantes-bars health: bad --skew-ms: " << text << '\n';
+      return exit_usage;
+    }
+    skew_ms = parsed;
+  }
+  const auto table = dantes::load_product_table(products_path);
+  if (!table) {
+    std::cerr << "dantes-bars health: " << table.error().message << '\n';
+    return exit_error;
+  }
+  const auto tick = table.value().tick_size(product);
+  if (!tick) {
+    std::cerr << "dantes-bars health: " << tick.error().message << " (not in " << products_path
+              << ")\n";
+    return exit_error;
+  }
+  dantes::book_health health(tick.value(), skew_ms * 1'000'000);
+  const auto replayed = replay_into(captures, product, first_day, last_day, health);
+  if (!replayed) {
+    std::cerr << "dantes-bars health: " << replayed.error().message << '\n';
+    return exit_error;
+  }
+  if (replayed.value().frames == 0) {
+    std::cerr << "dantes-bars health: warning: no snapshot, l2update or ticker frames for "
+              << product << '\n';
+  }
+  constexpr double ns_per_s_f = 1e9;
+  const auto windows = health.windows();
+  for (const auto& w : windows) {
+    dantes::json::object o;
+    o["type"] = "unhealthy";
+    o["product"] = product;
+    o["start"] = dantes::format_recv_time(w.start_ns);
+    o["end"] = dantes::format_recv_time(w.end_ns);
+    o["duration_s"] = static_cast<double>(w.end_ns - w.start_ns) / ns_per_s_f;
+    o["reason"] = std::string(dantes::to_string(w.reason));
+    print_line(o);
+  }
+  const auto c = health.counters();
+  dantes::json::object line;
+  line["type"] = "summary";
+  line["product"] = product;
+  line["tick_size"] = dantes::format_fixed(table.value().find(product)->quote_increment);
+  line["skew_ms"] = skew_ms;
+  line["files"] = replayed.value().files;
+  line["frames"] = replayed.value().frames;
+  line["bad_frames"] = replayed.value().bad_frames;
+  line["observed_s"] = static_cast<double>(health.observed_ns()) / ns_per_s_f;
+  line["unhealthy_s"] = static_cast<double>(health.unhealthy_ns()) / ns_per_s_f;
+  line["healthy_fraction"] = health.healthy_fraction();
+  line["unhealthy_windows"] = windows.size();
+  line["tickers_checked"] = static_cast<std::int64_t>(c.tickers_checked);
+  line["tickers_disagreed"] = static_cast<std::int64_t>(c.tickers_disagreed);
+  line["snapshots"] = static_cast<std::int64_t>(c.snapshots);
+  line["l2updates"] = static_cast<std::int64_t>(c.l2updates);
+  line["rejected_changes"] = static_cast<std::int64_t>(c.rejected_changes);
+  line["absent_removals"] = static_cast<std::int64_t>(c.absent_removals);
+  print_line(line);
+  return exit_ok;
+}
+
 int run(const std::vector<std::string>& args) {
   if (args.empty() || args[0] == "--help" || args[0] == "-h") {
     usage(args.empty() ? std::cerr : std::cout);
@@ -471,6 +634,9 @@ int run(const std::vector<std::string>& args) {
   }
   if (args[0] == "inspect") {
     return run_inspect(rest);
+  }
+  if (args[0] == "health") {
+    return run_health(rest);
   }
   std::cerr << "dantes-bars: unknown subcommand: " << args[0] << '\n';
   usage(std::cerr);

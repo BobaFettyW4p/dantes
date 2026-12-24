@@ -5,6 +5,7 @@ add_executable(dantes_tests
   aggregate_test.cpp
   bar_builder_test.cpp
   bar_store_test.cpp
+  book_health_test.cpp
   bars_test.cpp
   breakout_test.cpp
   bt_test.cpp
@@ -20,6 +21,7 @@ add_executable(dantes_tests
   mean_reversion_test.cpp
   metrics_test.cpp
   portfolio_test.cpp
+  product_table_test.cpp
   result_writer_test.cpp
   sma_cross_test.cpp)
 
