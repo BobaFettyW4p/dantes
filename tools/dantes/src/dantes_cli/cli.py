@@ -10,8 +10,8 @@ import os
 import sys
 from pathlib import Path
 
+from . import monitor, slurm, sweep
 from . import publish as pub
-from . import slurm, sweep
 
 DEFAULT_RESULTS_ROOT = "/results"
 DEFAULT_DATA_ROOT = "/data/bars"
@@ -150,6 +150,64 @@ def _cmd_publish(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_monitor_capture(
+    args: argparse.Namespace,
+    now: dt.datetime | None = None,
+    free_fn: monitor.FreeFn = monitor.free_bytes,
+) -> int:
+    directory = Path(args.captures)
+    if not directory.is_dir():
+        print(f"capture: directory {directory} does not exist", file=sys.stderr)
+        return 3
+    try:
+        require = monitor.parse_kinds(args.require)
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    if args.max_age_s <= 0 or args.tail_mb <= 0 or args.min_free_gb < 0:
+        print("error: --max-age-s and --tail-mb must be positive", file=sys.stderr)
+        return 2
+    st = monitor.check_capture(
+        directory,
+        now or dt.datetime.now(dt.timezone.utc),
+        max_age_s=args.max_age_s,
+        require=require,
+        min_free_gb=args.min_free_gb,
+        tail_mb=args.tail_mb,
+        free_fn=free_fn,
+    )
+    if args.json:
+        print(json.dumps(st.to_json(), sort_keys=True))
+    for problem in st.problems:
+        print(problem, file=sys.stderr)
+    return 1 if st.problems else 0
+
+
+def _cmd_monitor_retain(args: argparse.Namespace, today: dt.date | None = None) -> int:
+    directory = Path(args.captures)
+    if not directory.is_dir():
+        print(f"retain: directory {directory} does not exist", file=sys.stderr)
+        return 3
+    today = today or dt.datetime.now(dt.timezone.utc).date()
+    try:
+        doomed = monitor.plan_retention(directory, today, args.keep_days)
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    rc = 0
+    for p in doomed:
+        if not args.apply:
+            print(f"would delete {p}")
+            continue
+        try:
+            p.unlink()
+            print(f"deleted {p}")
+        except OSError as e:
+            print(f"retain: cannot delete {p}: {e}", file=sys.stderr)
+            rc = 1
+    return rc
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="dantes")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -175,6 +233,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="directory holding sweep directories (default: $DANTES_RESULTS_ROOT or /results)",
     )
     p.set_defaults(func=_cmd_publish)
+    p = sub.add_parser("monitor", help="capture liveness checks and retention (for cron)")
+    msub = p.add_subparsers(dest="monitor_command", required=True)
+    q = msub.add_parser("capture", help="silent when healthy; one line per problem on stderr")
+    q.add_argument("--captures", required=True, metavar="DIR")
+    q.add_argument("--max-age-s", type=float, default=300)
+    q.add_argument("--require", default=",".join(monitor.KINDS), help="match,ticker,l2,heartbeat")
+    q.add_argument("--min-free-gb", type=float, default=50)
+    q.add_argument("--tail-mb", type=float, default=4)
+    q.add_argument("--json", action="store_true", help="print the status object")
+    q.set_defaults(func=_cmd_monitor_capture)
+    q = msub.add_parser("retain", help="delete capture files older than --keep-days")
+    q.add_argument("--captures", required=True, metavar="DIR")
+    q.add_argument("--keep-days", type=int, required=True)
+    q.add_argument("--apply", action="store_true", help="delete (default is a dry run)")
+    q.set_defaults(func=_cmd_monitor_retain)
     return parser
 
 

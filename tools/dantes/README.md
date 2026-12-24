@@ -72,3 +72,14 @@ uv run pytest -q && uv run ruff check .
 ```
 
 Slurm is mocked in the tests. `scripts/e2e-sweep.sh` is the end-to-end check on the D7 cluster.
+
+## Monitoring captures
+
+```
+uv run dantes monitor capture --captures DIR [--max-age-s 300] [--require match,ticker,l2,heartbeat]
+                              [--min-free-gb 50] [--tail-mb 4] [--json]
+uv run dantes monitor retain  --captures DIR --keep-days N [--apply]
+```
+
+Both print nothing when all is well (cron mails any output). See `docs/ops.md` for crontab
+lines, defaults, exit codes and messages.
