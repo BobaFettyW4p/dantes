@@ -87,7 +87,8 @@ dantes-bars diff --a /data/bars-capture --b /data/bars --product BTC-USD \
 Before bars or ticks can be built, the capture has to record the right channels (`matches`, and
 `level2_batch` for tick mode). `docs/capture.md` says what to record, and `dantes-bars inspect
 --captures DIR [--require match,ticker,l2,heartbeat]` shows what a capture directory holds and
-whether it is usable.
+whether it is usable. `dantes-bars health` measures when the order book rebuilt from the L2 frames
+can be trusted (`docs/book-health.md`).
 
 ## Adding code
 
