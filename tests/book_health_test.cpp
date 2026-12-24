@@ -301,7 +301,7 @@ TEST(book_health, on_message_dispatches_and_other_kinds_only_advance_the_clock) 
   const std::array<cb::price_level, 1> bids{{{99.5, 1.0}}};
   const std::array<cb::price_level, 1> asks{{{100.5, 1.0}}};
   h.on_message(0, cb::snapshot{"BTC-USD", std::nullopt, bids, asks});
-  h.on_message(5 * 1000 * ms, cb::heartbeat{});
+  h.on_message(5000 * ms, cb::heartbeat{});
   EXPECT_TRUE(h.healthy());
   EXPECT_EQ(h.observed_ns(), 5000 * ms);
   EXPECT_EQ(h.counters().snapshots, 1U);
@@ -332,6 +332,7 @@ outcome run_health(const fs::path& scratch, std::vector<std::string> args) {
   std::vector<std::string> storage{DANTES_BARS_EXE, "health"};
   storage.insert(storage.end(), args.begin(), args.end());
   std::vector<char*> argv;
+  argv.reserve(storage.size() + 1);
   for (auto& s : storage) argv.push_back(s.data());
   argv.push_back(nullptr);
   const std::string out_path = (scratch / "stdout.txt").string();
