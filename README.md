@@ -89,6 +89,9 @@ Before bars or ticks can be built, the capture has to record the right channels 
 --captures DIR [--require match,ticker,l2,heartbeat]` shows what a capture directory holds and
 whether it is usable.
 
+`dantes crosscheck` runs the build, backfill and diff steps above for yesterday's capture every
+day and speaks up only on a problem; see `docs/ops.md`.
+
 ## Adding code
 
 - App: create `apps/<name>/main.cpp` and add `dantes_add_app(<name>)` to `apps/CMakeLists.txt`.
