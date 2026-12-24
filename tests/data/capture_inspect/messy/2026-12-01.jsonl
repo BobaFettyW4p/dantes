@@ -1,0 +1,7 @@
+{"recv_ns": 1796083205000000000, "msg": "{\"type\":\"ticker\",\"sequence\":1,\"product_id\":\"BTC-USD\",\"price\":\"93000\",\"last_size\":\"0.01\",\"best_bid\":\"1\",\"best_bid_size\":\"1\",\"best_ask\":\"2\",\"best_ask_size\":\"1\",\"time\":\"2026-12-01T00:00:05Z\"}"}
+{"recv_ns": 1796083203000000000, "msg": "{\"type\":\"ticker\",\"sequence\":2,\"product_id\":\"BTC-USD\",\"price\":\"93000\",\"last_size\":\"0.01\",\"best_bid\":\"1\",\"best_bid_size\":\"1\",\"best_ask\":\"2\",\"best_ask_size\":\"1\",\"time\":\"2026-12-01T00:00:03Z\"}"}
+{"recv_ns": 1796083204000000000, "msg": "{\"type\":\"ticker\",\"sequence\":3,\"product_id\":\"BTC-USD\",\"price\":\"93000\",\"last_size\":\"0.01\",\"best_bid\":\"1\",\"best_bid_size\":\"1\",\"best_ask\":\"2\",\"best_ask_size\":\"1\",\"time\":\"2026-12-01T00:00:04Z\"}"}
+{"recv_ns": 1796083211500000000, "msg": "{\"type\":\"ticker\",\"sequence\":4,\"product_id\":\"BTC-USD\",\"price\":\"93000\",\"last_size\":\"0.01\",\"best_bid\":\"1\",\"best_bid_size\":\"1\",\"best_ask\":\"2\",\"best_ask_size\":\"1\",\"time\":\"2026-12-01T00:00:11Z\"}"}
+{"recv_ns": 1796083212000000000, "msg": "{\"type\":\"ticker\",\"product_id\":\"BTC-USD\"}"}
+{"recv_ns": 1796083213000000000, "msg": "{\"type\":\"error\",\"message\":\"Failed to subscribe\",\"reason\":\"bad product\"}"}
+{"recv_ns": 1796083214000000000, "msg": "{\"type\":\"foo\",\"product_id\":\"BTC-USD\"}"}

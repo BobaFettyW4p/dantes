@@ -1,0 +1,4 @@
+{"recv_ns": 1796169601000000000, "msg": "{\"type\":\"heartbeat\",\"sequence\":2,\"last_trade_id\":1,\"product_id\":\"BTC-USD\",\"time\":\"2026-12-02T00:00:01Z\"}"}
+{"recv_ns": 1796169602000000000, "msg": "{\"type\":\"match\",\"trade_id\":103,\"maker_order_id\":\"0a1b2c3d-0000-4000-8000-000000000200\",\"taker_order_id\":\"0a1b2c3d-0000-4000-8000-000000000201\",\"side\":\"buy\",\"size\":\"0.3\",\"price\":\"93002\",\"product_id\":\"BTC-USD\",\"sequence\":5000103,\"time\":\"2026-12-02T00:00:02Z\"}"}
+{"recv_ns": 1796169604000000000, "msg": "{\"type\":\"l2update\",\"product_id\":\"BTC-USD\",\"time\":\"2026-12-02T00:00:04Z\",\"changes\":[[\"buy\",\"99.5\",\"1.5\"]]}"}
+{"recv_ns": 1796169604000000000, "msg": "{\"type\":\"ticker\",\"sequence\":3,\"product_id\":\"BTC-USD\",\"price\":\"93002\",\"last_size\":\"0.01\",\"best_bid\":\"1\",\"best_bid_size\":\"1\",\"best_ask\":\"2\",\"best_ask_size\":\"1\",\"time\":\"2026-12-02T00:00:04Z\"}"}

@@ -3,6 +3,7 @@ add_library(dantes_core STATIC
   bar_diff.cpp
   binary_bar_store.cpp
   broker.cpp
+  capture_inspect.cpp
   capture_trades.cpp
   coinbase_rest.cpp
   data_source.cpp
