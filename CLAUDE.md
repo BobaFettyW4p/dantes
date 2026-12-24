@@ -19,7 +19,8 @@ cmake --build --preset dev
 ctest --preset dev
 ```
 
-Before you finish, run what CI runs:
+Before you finish: follow `.claude/skills/verify/SKILL.md` (it starts with `scripts/verify.sh fast`).
+In full, CI runs:
 
 ```bash
 cmake --preset asan -DDANTES_WERROR=ON && cmake --build --preset asan && ctest --preset asan
