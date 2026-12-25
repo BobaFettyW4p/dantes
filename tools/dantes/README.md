@@ -83,3 +83,13 @@ uv run dantes monitor retain  --captures DIR --keep-days N [--apply]
 
 Both print nothing when all is well (cron mails any output). See `docs/ops.md` for crontab
 lines, defaults, exit codes and messages.
+
+## Daily cross-check
+
+```
+uv run dantes crosscheck --captures DIR --bars-capture ROOT --bars-rest ROOT --reports DIR \
+                         --product BTC-USD[,ETH-USD] [--day YYYY-MM-DD] [--bin-dir DIR]
+```
+
+Exit 0 healthy, 1 the data disagrees, 3 the check could not run, 2 bad arguments. See
+`docs/ops.md`.

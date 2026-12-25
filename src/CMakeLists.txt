@@ -2,6 +2,7 @@ add_library(dantes_core STATIC
   bar_builder.cpp
   bar_diff.cpp
   binary_bar_store.cpp
+  book_health.cpp
   broker.cpp
   capture_inspect.cpp
   capture_trades.cpp
@@ -13,6 +14,7 @@ add_library(dantes_core STATIC
   manifest.cpp
   metrics.cpp
   portfolio.cpp
+  product_table.cpp
   result_writer.cpp
   strategy.cpp
   strategies/breakout.cpp

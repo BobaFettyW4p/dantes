@@ -10,7 +10,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import monitor, slurm, sweep
+from . import crosscheck, monitor, slurm, sweep
 from . import publish as pub
 
 DEFAULT_RESULTS_ROOT = "/results"
@@ -208,6 +208,78 @@ def _cmd_monitor_retain(args: argparse.Namespace, today: dt.date | None = None) 
     return rc
 
 
+def _cmd_crosscheck(args: argparse.Namespace, now: dt.datetime | None = None) -> int:
+    products = [x.strip() for x in args.product.split(",") if x.strip()]
+    bad = next((x for x in products if not crosscheck.PRODUCT_RE.match(x)), None)
+    if not products or bad is not None:
+        print(f"error: bad --product {bad or args.product!r}", file=sys.stderr)
+        return 2
+    if not 0 <= args.max_missing_fraction <= 1:
+        print("error: --max-missing-fraction must be between 0 and 1", file=sys.stderr)
+        return 2
+    if args.volume_tol_ppm is not None and args.volume_tol_ppm < 0:
+        print("error: --volume-tol-ppm must not be negative", file=sys.stderr)
+        return 2
+    if args.day:
+        try:
+            day = dt.date.fromisoformat(args.day)
+        except ValueError:
+            print(f"error: --day {args.day!r} is not YYYY-MM-DD", file=sys.stderr)
+            return 2
+    else:
+        today = (now or dt.datetime.now(dt.timezone.utc)).astimezone(dt.timezone.utc).date()
+        day = today - dt.timedelta(days=1)
+    captures = Path(args.captures)
+    bin_dir = Path(args.bin_dir) if args.bin_dir else None
+    missing_files = [p for p in crosscheck.required_files(captures, day) if not p.is_file()]
+    if missing_files:
+        names = ", ".join(str(p) for p in missing_files)
+        print(
+            f"crosscheck {day}: capture file missing: {names} "
+            "(not yet ready, or the capture is incomplete)",
+            file=sys.stderr,
+        )
+        return 3
+    if (tool := crosscheck.find_missing_tool(bin_dir)) is not None:
+        print(f"crosscheck {day}: cannot find {tool}", file=sys.stderr)
+        return 3
+
+    def log(msg: str) -> None:
+        if args.verbose:
+            print(f"crosscheck {day}: {msg}")
+
+    day_dir = Path(args.reports) / day.isoformat()
+    try:
+        day_dir.mkdir(parents=True, exist_ok=True)
+        results = []
+        for product in products:
+            res = crosscheck.check_product(
+                product,
+                day,
+                captures=captures,
+                bars_capture=Path(args.bars_capture),
+                bars_rest=Path(args.bars_rest),
+                day_dir=day_dir,
+                bin_dir=bin_dir,
+                max_missing_fraction=args.max_missing_fraction,
+                volume_tol_ppm=args.volume_tol_ppm,
+                log=log,
+            )
+            crosscheck.write_report(day_dir, res)
+            results.append(res)
+        crosscheck.update_history(Path(args.reports) / "history.jsonl", results)
+    except OSError as e:
+        print(f"crosscheck {day}: cannot write reports: {e}", file=sys.stderr)
+        return 3
+    for res in results:
+        log(f"{res.product}: {res.status}")
+        if res.problem:
+            print(res.problem, file=sys.stderr)
+    if any(r.status == "unchecked" for r in results):
+        return 3
+    return 1 if any(r.status == "mismatch" for r in results) else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="dantes")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -248,6 +320,18 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--keep-days", type=int, required=True)
     q.add_argument("--apply", action="store_true", help="delete (default is a dry run)")
     q.set_defaults(func=_cmd_monitor_retain)
+    p = sub.add_parser("crosscheck", help="compare a day's capture with REST candles (for cron)")
+    p.add_argument("--captures", required=True, metavar="DIR")
+    p.add_argument("--bars-capture", required=True, metavar="ROOT")
+    p.add_argument("--bars-rest", required=True, metavar="ROOT")
+    p.add_argument("--reports", required=True, metavar="DIR")
+    p.add_argument("--product", required=True, help="P or P1,P2")
+    p.add_argument("--day", metavar="YYYY-MM-DD", help="default: yesterday (UTC)")
+    p.add_argument("--bin-dir", metavar="DIR", help="where dantes-bars and dantes-backfill live")
+    p.add_argument("--max-missing-fraction", type=float, default=0.001)
+    p.add_argument("--volume-tol-ppm", type=int, default=None)
+    p.add_argument("--verbose", action="store_true")
+    p.set_defaults(func=_cmd_crosscheck)
     return parser
 
 
