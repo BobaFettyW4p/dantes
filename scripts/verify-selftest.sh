@@ -23,7 +23,7 @@ stub() {
   chmod +x "${tmp}/bin/$1"
 }
 for t in cmake ctest clang-format-18 clang-tidy-18; do stub "${t}"; done
-stub git 'echo a.cpp'
+stub git 'case "$1" in rev-parse) [ -z "$STUB_NOGIT" ] || exit 128; echo true;; *) echo a.cpp;; esac'
 stub docker 'case "$1" in compose) echo abc;; esac'
 # Real xargs, find and friends come from the system PATH.
 
@@ -63,6 +63,22 @@ check "fail beats skip" 1 "${code}"
 rm "${tmp}/bin/cmake"
 run STUB_FAIL= PATH="${tmp}/bin:${tmp}/sys" scripts/verify.sh fast
 check "missing tool exits 77" 77 "${code}"
+
+# Outside a git work tree (a `git archive` unpack) format still runs, on the files found on disk, not build output.
+mkdir -p "${tmp}/tree/build/dev" && touch "${tmp}/tree/build/dev/generated.cpp"
+mv "${tmp}/bin/clang-format-18" "${tmp}/clang-format.stub"
+printf '#!/bin/sh\necho "$@" >>"$STUB_LOG.fmt"\n' >"${tmp}/bin/clang-format-18"
+chmod +x "${tmp}/bin/clang-format-18"
+stub cmake
+run STUB_NOGIT=1 STUB_FAIL= scripts/verify.sh fast
+check "fast passes without a git work tree" 0 "${code}"
+check "no git: git ls-files not used" 0 "$(grep -c '^git ls-files' "${tmp}/log")"
+grep -q 'src/a.cpp' "${tmp}/log.fmt"; check "no git: format checks the sources on disk" 0 $?
+check "no git: build output is not formatted" 0 "$(grep -c 'generated.cpp' "${tmp}/log.fmt")"
+rm -f "${tmp}/log.fmt"
+run STUB_FAIL= scripts/verify.sh fast
+grep -q 'src/a.cpp' "${tmp}/log.fmt" 2>/dev/null; check "in a git work tree format still uses git ls-files" 1 $?
+mv "${tmp}/clang-format.stub" "${tmp}/bin/clang-format-18"
 
 run STUB_FAIL=cmake scripts/verify.sh --list fast
 check "--list exits 0" 0 "${code}"
