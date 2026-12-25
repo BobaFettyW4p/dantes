@@ -116,6 +116,7 @@ Each card begins with a block of fields (`id`, `name`, `repo`, `deps`, `kind`) t
 | D13 | dantes | optional, touches CI | Parquet `BarStore` backend | D2 | [D13](tasks/D13-parquet-backend.md) | optional |
 | D14 | dantes | optional | slurmrestd front, Slinky, pybind11 | D9 | [D14](tasks/D14-optional-extensions.md) | optional |
 | V1 | dantes | agent | `scripts/verify.sh` and the `.claude/skills/verify` skill | none | [V1](tasks/V1-verify-skill.md) | open |
+| V2 | dantes | agent | Project `.claude/settings.json` permissions and `docs/SECURITY.md` | V1 | [V2](tasks/V2-permissions-security.md) | open |
 
 ## Human verification ledger
 
