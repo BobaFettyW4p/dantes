@@ -27,7 +27,17 @@ cd "${root}" || exit 1
 
 # Check bodies. Each runs from the repo root; a non-zero status is a failure.
 run_dev() { cmake --preset dev -DDANTES_WERROR=ON && cmake --build --preset dev && ctest --preset dev; }
-run_format() { git ls-files '*.cpp' '*.hpp' | xargs clang-format-18 --dry-run --Werror; }
+# The tracked sources, as CI checks them. Outside a git work tree (host-side review unpacks the branch with
+# `git archive`, so there is no .git) it falls back to the same files found on disk, minus build output.
+format_files() {
+  if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    git ls-files '*.cpp' '*.hpp'
+  else
+    find . \( -path ./build -o -path ./.cache -o -path ./vcpkg_installed -o -path ./.git \) -prune -o \
+      -type f \( -name '*.cpp' -o -name '*.hpp' \) -print
+  fi
+}
+run_format() { format_files | xargs clang-format-18 --dry-run --Werror; }
 run_asan() { cmake --preset asan -DDANTES_WERROR=ON && cmake --build --preset asan && ctest --preset asan; }
 run_tsan() { cmake --preset tsan -DDANTES_WERROR=ON && cmake --build --preset tsan && ctest --preset tsan; }
 run_tidy() { find src apps tests -name '*.cpp' | xargs clang-tidy-18 -p build/dev --quiet; }
@@ -45,7 +55,7 @@ need_tools() {
   done
 }
 need_dev() { need_tools cmake ctest; }
-need_format() { need_tools git xargs clang-format-18; }
+need_format() { need_tools git find xargs clang-format-18; }
 need_tidy() {
   need_tools find xargs clang-tidy-18 || return 1
   [[ -f build/dev/compile_commands.json ]] || {
