@@ -65,3 +65,5 @@ few minutes unless the binary cache is warm.
 - Keep changes small and focused. Do not reformat files you are not otherwise changing.
 - If tests fail for reasons unrelated to your change, report that rather than "fixing" them.
 - Never commit credentials.
+
+Security rules and what a reviewer checks: `docs/SECURITY.md`.
